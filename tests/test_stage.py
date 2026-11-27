@@ -208,5 +208,114 @@ class StageTest(unittest.TestCase):
         st.assert_not_called()
 
 
+class DefaultStagingAreaTest(unittest.TestCase):
+    """Where the staging area is found without --staging-area. HOME points
+    at a temporary folder, so the real home is never read."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = os.path.join(self.tmp.name, "home")
+        os.makedirs(self.home)
+        env = mock.patch.dict(os.environ, {"HOME": self.home})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def local(self, steam_id):
+        return os.path.join(self.home, ".local", "share", "Steam",
+                            "userdata", steam_id, "3493540", "local")
+
+    def make_area(self, steam_id):
+        area = os.path.join(self.local(steam_id), "staging_area")
+        os.makedirs(area)
+        return area
+
+    def test_from_a_development_clone_finds_the_steam_staging_area(self):
+        area = self.make_area("111")
+        root = os.path.join(self.home, "tf3_mods_dev", FOLDER)
+        os.makedirs(root)
+        # ~/staging_area is two up from the clone but is not the game's
+        os.makedirs(os.path.join(self.home, "staging_area"))
+        self.assertEqual(stage.default_staging_area(root), area)
+
+    def test_from_local_mods_uses_the_staging_area_beside_it(self):
+        area = self.make_area("111")
+        # another account's area must not make this ambiguous
+        self.make_area("222")
+        root = os.path.join(self.local("111"), "mods", FOLDER)
+        os.makedirs(root)
+        self.assertEqual(stage.default_staging_area(root), area)
+
+    def test_none_found_stops_and_names_where_it_looked(self):
+        root = os.path.join(self.home, "tf3_mods_dev", FOLDER)
+        os.makedirs(root)
+        with self.assertRaises(stage.StageError) as cm:
+            stage.default_staging_area(root)
+        msg = str(cm.exception)
+        self.assertIn("not found", msg)
+        self.assertIn("--staging-area", msg)
+        self.assertIn(os.path.join(self.home, ".local", "share", "Steam",
+                                   "userdata", "*"), msg)
+
+    def test_local_mods_without_its_staging_area_does_not_use_another(self):
+        # 111 has no staging area yet; 222's must not be picked for it
+        self.make_area("222")
+        root = os.path.join(self.local("111"), "mods", FOLDER)
+        os.makedirs(root)
+        with self.assertRaisesRegex(stage.StageError, "beside"):
+            stage.default_staging_area(root)
+
+    def test_glob_characters_in_home_are_taken_literally(self):
+        self.home = os.path.join(self.tmp.name, "h[1]")
+        os.makedirs(self.home)
+        os.environ["HOME"] = self.home
+        area = self.make_area("111")
+        root = os.path.join(self.home, "tf3_mods_dev", FOLDER)
+        os.makedirs(root)
+        self.assertEqual(stage.default_staging_area(root), area)
+
+    def test_two_found_stops_instead_of_picking_one(self):
+        a = self.make_area("111")
+        b = self.make_area("222")
+        root = os.path.join(self.home, "tf3_mods_dev", FOLDER)
+        os.makedirs(root)
+        with self.assertRaises(stage.StageError) as cm:
+            stage.default_staging_area(root)
+        msg = str(cm.exception)
+        self.assertIn("more than one", msg)
+        self.assertIn("--staging-area", msg)
+        self.assertIn(a, msg)
+        self.assertIn(b, msg)
+
+    def test_main_stages_into_the_found_area_without_the_option(self):
+        area = self.make_area("111")
+        with mock.patch.object(stage, "ROOT",
+                               os.path.join(self.home, "tf3_mods_dev",
+                                            FOLDER)), \
+                mock.patch.object(stage, "is_dirty", return_value=""), \
+                mock.patch.object(stage.package, "preflight"), \
+                mock.patch.object(stage.package, "files_to_pack",
+                                  return_value=[]), \
+                mock.patch.object(stage, "stage",
+                                  return_value=("t", [], True)) as st, \
+                mock.patch("builtins.print"):
+            stage.main([])
+        self.assertEqual(st.call_args[0][1], area)
+
+    def test_main_stops_before_any_check_when_none_is_found(self):
+        with mock.patch.object(stage, "ROOT",
+                               os.path.join(self.home, "tf3_mods_dev",
+                                            FOLDER)), \
+                mock.patch.object(stage, "is_dirty") as dirty, \
+                mock.patch.object(stage, "stage") as st:
+            with self.assertRaises(SystemExit) as cm:
+                stage.main([])
+        self.assertIn("--staging-area", str(cm.exception.code))
+        dirty.assert_not_called()
+        st.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

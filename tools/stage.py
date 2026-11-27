@@ -24,10 +24,21 @@ renames, so the game never sees a half-written folder (only, for a moment,
 none). If a run dies between the renames, the old copy is left in
 local/.stage_old_<folder>; the next run puts it back instead of deleting it.
 
-Usage (from anywhere):
+The staging area is found without being told where it is:
+- run from the copy the game loads (local/mods/<folder>), it is the
+  local/staging_area next to that mods folder;
+- run from anywhere else (e.g. a development clone), it is the one match of
+  ~/.local/share/Steam/userdata/*/3493540/local/staging_area.
+No match (also for a Steam installed elsewhere, e.g. Flatpak), or more than
+one (several Steam accounts), stops with the place looked at; then pass
+--staging-area DIR.
+
+Usage (from the repository, the local/mods copy or a development clone):
   python3 tools/stage.py [--allow-dirty] [--keep-revision] [--first-upload]
+                         [--staging-area DIR]
 """
 import argparse
+import glob
 import json
 import os
 import shutil
@@ -38,15 +49,55 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import package  # noqa: E402
 
 ROOT = package.ROOT
-# <Steam>/userdata/<id>/3493540/local/mods/<folder> -> local/staging_area
-DEFAULT_STAGING_AREA = os.path.join(os.path.dirname(os.path.dirname(ROOT)),
-                                    "staging_area")
+# where the game keeps it (3493540 is the game's Steam app id); "~" and "*"
+# are expanded at run time so no account or home path is written here
+STEAM_STAGING_GLOB = os.path.join("~", ".local", "share", "Steam", "userdata",
+                                  "*", "3493540", "local", "staging_area")
 # written by the game after an upload; never in the repository
 PRESERVE_PREFIX = "mod.io_"
 
 
 class StageError(Exception):
     pass
+
+
+def default_staging_area(root=None, pattern=STEAM_STAGING_GLOB):
+    """The staging area to use when --staging-area is not given.
+
+    From local/mods/<folder> it is local/staging_area beside the mods folder,
+    so the copy the game loads always pairs with its own game install; if
+    that is missing, it stops rather than look in other accounts. From
+    anywhere else (a development clone) it is the single match of pattern;
+    none or several is an error rather than a guess, since staging into the
+    wrong account would upload without that account's mod.io file id.
+    """
+    root = os.path.abspath(root or ROOT)
+    mods = os.path.dirname(root)
+    local = os.path.dirname(mods)
+    # only "two up" inside the game's local/mods: from ~/<dir>/<folder> it
+    # would be ~/staging_area, which is not the game's
+    if os.path.basename(mods) == "mods" and os.path.basename(local) == "local":
+        beside = os.path.join(local, "staging_area")
+        if os.path.isdir(beside):
+            return beside
+        raise StageError("staging area not found beside %s: %s (start the "
+                         "game once, or pass --staging-area DIR)"
+                         % (mods, beside))
+    expanded = os.path.expanduser(pattern)
+    home = os.path.expanduser("~")
+    search = expanded
+    if pattern.startswith("~") and expanded.startswith(home):
+        # the home path is literal; only the account folder is a wildcard
+        search = glob.escape(home) + expanded[len(home):]
+    found = sorted(p for p in glob.glob(search) if os.path.isdir(p))
+    if len(found) == 1:
+        return found[0]
+    if not found:
+        raise StageError("staging area not found (looked for %s); start the "
+                         "game once, or pass --staging-area DIR" % expanded)
+    raise StageError("more than one staging area matches %s: %s; pass "
+                     "--staging-area DIR to pick one"
+                     % (expanded, ", ".join(found)))
 
 
 def revision(mod_json_path):
@@ -164,16 +215,18 @@ def main(argv=None):
     ap.add_argument("--first-upload", action="store_true",
                     help="stage without a mod.io file id (mod not yet "
                     "published)")
-    ap.add_argument("--staging-area", default=DEFAULT_STAGING_AREA,
-                    help=argparse.SUPPRESS)
+    ap.add_argument("--staging-area", metavar="DIR",
+                    help="the game's local/staging_area (found by default; "
+                    "needed only when none or several are found)")
     args = ap.parse_args(argv)
     try:
+        staging_area = args.staging_area or default_staging_area()
         dirty = is_dirty(ROOT)
         if dirty and not args.allow_dirty:
             raise StageError("uncommitted changes (commit first, or pass "
                              "--allow-dirty):\n" + dirty)
         package.preflight()
-        target, kept, uploaded = stage(ROOT, args.staging_area,
+        target, kept, uploaded = stage(ROOT, staging_area,
                                        list(package.files_to_pack()),
                                        args.keep_revision, args.first_upload)
     except StageError as e:
