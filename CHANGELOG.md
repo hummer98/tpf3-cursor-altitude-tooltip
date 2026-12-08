@@ -8,6 +8,21 @@ recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Tap the key briefly (under 0.3 s) to pin the start point: the readings
+  and the line follow the cursor without holding the key. Tap again to
+  unpin. Holding the key works as before.
+- The tooltip also works while an entity window is open (industry, town,
+  station, vehicle, line, maintenance building, warehouse, person, animal,
+  town building and other buildings). There it shows as text only; the
+  line stays on the plain map view, so the window's own highlighting is
+  untouched.
+
+### Changed
+- Nothing shows while a build tool, the build menu or a layer is open
+  (construction mode), so tooltips of the game and of other mods stay as
+  they are. Opening one drops the pin.
+
 ## [1.1.1] - 2026-11-27
 
 ### Fixed

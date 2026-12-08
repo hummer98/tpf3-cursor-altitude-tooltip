@@ -4,12 +4,16 @@
 
 ![Cover](_metadata/0.png)
 
-Hold the **Surface Snapping** key (Alt by default) on the plain map view and
+Hold the **Surface Snapping** key (Alt by default) on the map view and
 the cursor tooltip shows the altitude of the terrain under the mouse, instead
 of the usual name tooltip. Keep holding the key and move the mouse: the
 tooltip adds the height difference (signed), the horizontal distance and the
 incline (%) between the point where you pressed the key and the cursor, and
 a line connects the two points. Release the key and everything disappears.
+
+Tap the key (a short press) to pin the start point: the measurement stays
+after you let go, so you can move the mouse freely, for example to read the
+distance from an industry. Tap again to unpin.
 
 Useful to check whether a road or track will fit between two places before
 you build it.
@@ -21,6 +25,14 @@ you build it.
   and incline (whole percent) from where you pressed the key, and a line
   between the two points. Within 1 m of that point only the altitude shows;
   the line appears from 24 m.
+- Tap the key (shorter than 0.3 s) to pin the start point; the
+  measurement and the line stay without holding the key. Tap again to
+  unpin. Holding the key while pinned measures from the new press, and the
+  pin comes back when you let go. Opening a build tool or a layer unpins.
+- Also inside entity windows: industry, town, station, vehicle, line,
+  maintenance building, warehouse, person, animal, town building and other
+  building windows. There the tooltip shows the text only; the window keeps its own
+  drawing (catchment area, cargo flows), so no line is drawn.
 - Follows the game's unit setting (metres / feet).
 - Follows your key binding: whatever key you bind to "Surface Snapping" in
   the game's key bindings is the key that shows the altitude.
@@ -28,11 +40,16 @@ you build it.
 
 ## Where it shows, and where it doesn't
 
-- Shows on the plain map view: no build tool, no layer, no window with its
-  own cursor open. Pinned windows alone don't count.
-- Not shown while a tool or a layer is active, or while a station, vehicle,
-  line, industry or town window is open (they bring their own cursor and
-  tooltip).
+- Shows on the map view, with or without an entity window open (industry,
+  town, station, vehicle, line, maintenance building, warehouse, person,
+  animal, town building and other building windows). The line is drawn on the map view
+  only; in windows the tooltip shows the text.
+- Not shown while a build tool, the build menu or a layer is open
+  (construction mode: there the key is the game's Surface Snapping, and
+  other mods show their own tooltips). Opening one drops the pin.
+- Not shown in windows that draw their own tool on the map (bridge and
+  tunnel, railroad crossing and double slip switch windows), nor in windows
+  without a map object (finances, settings and the like).
 - Over buildings and water, the ground below is measured, not the roof or
   the water surface.
 
@@ -62,7 +79,7 @@ The code is plain Lua (`content/gui/`):
 | File | Role |
 |---|---|
 | `cat_core.lua` | Pure helpers (text, units), no engine access |
-| `cat_map.lua` | Wraps the plain map view's action and swaps its tooltip |
+| `cat_map.lua` | Wraps the plain map view's action and the entity windows' actions, and swaps their tooltip during their render |
 | `cat_install.res.lua` / `.script.lua` | Hook run at UI start-up |
 | `_metadata/modinfo.json` | Name, summary and description for the game's mod list and the in-game mod.io upload. The game shows one text for all languages, so the name is English and the description has a section per language |
 | `_metadata/0.png` | Cover image (required by the in-game uploader, also shown in the mod list) |
@@ -110,10 +127,12 @@ upload would then create a second mod.io page. Tool tests: `python3 -m unittest 
 
 ![扉絵](docs/images/cover_ja.png)
 
-通常の地図画面で **「地表スナップ」キー**（初期設定は Alt）を押している間、
+地図画面で **「地表スナップ」キー**（初期設定は Alt）を押している間、
 マウスのヒントに、通常の名前表示の代わりにカーソル位置の地形の標高を表示します。
-キーを押したままマウスを動かすと、押し始めた地点からカーソルまでの高度差（符号つき）・水平の距離・勾配（%）を足して表示し、2 点の間に線を引きます。
+キーを押したままマウスを動かすと、押し始めた地点からカーソルまでの高度差（符号つき）・水平の距離・勾配（%）も表示し、2 点の間に線を引きます。
 キーを離すと、すべて消えます。
+
+キーを短く押すと始点を固定します。キーを離しても計測が続くので、マウスを自由に動かせます（産業からの距離を見るときなど）。もう一度短く押すと固定を解除します。
 
 道路や線路を引く前に、2 地点の間に収まるかを見るのに使えます。
 
@@ -121,14 +140,17 @@ upload would then create a second mod.io page. Tool tests: `python3 -m unittest 
 
 - マウスカーソル下の地形の標高を小数1桁で表示します。
 - キーを押している間、押し始めた地点からの高度差（符号つき）・水平の距離・勾配（整数の %）を表示し、2 点の間に線を引きます。押し始めた地点から 1 m 以内では、標高だけを表示します。線は 24 m から出ます。
+- キーを短く押す（0.3 秒未満）と始点を固定し、キーを離しても計測と線が残ります。もう一度短く押すと解除します。固定中にキーを長押しすると、押した地点から計測し、離すと固定した始点に戻ります。建設ツールやレイヤーを開くと固定を解除します。
+- エンティティのウィンドウを開いている間も表示します。産業・町・駅・車両・路線・メンテナンス用建物・貨物倉庫・人・動物・町の建物・その他の建物のウィンドウです。ウィンドウでは文字だけを表示し、線は引きません（ウィンドウが描く集客範囲や貨物の流れをそのまま残すため）。
 - ゲームの単位設定（メートル／フィート）に従います。
 - キー割り当てに従います。ゲームのキー設定で「地表スナップ」に割り当てたキーで表示されます。
 - ツールチップのラベルはゲームの全13言語に翻訳済みで、Modの説明文も言語ごとの段落があります。
 
 ### 表示される場面・されない場面
 
-- 表示される：ツールもレイヤーも使っておらず、独自のカーソルを持つウィンドウも開いていない通常の地図画面。ピン留めしたウィンドウだけなら表示されます。
-- 表示されない：ツールやレイヤーを使用中のとき、駅・車両・路線・産業・町のウィンドウを開いているとき（それぞれ独自のカーソルとヒントを持つため）。
+- 表示される：地図画面。エンティティのウィンドウ（産業・町・駅・車両・路線・メンテナンス用建物・貨物倉庫・人・動物・町の建物・その他の建物）を開いていても表示します。線は地図画面だけで引き、ウィンドウでは文字だけを表示します。
+- 表示されない：建設ツール・建設メニュー・レイヤーの使用中（建設モードでは、キーがゲームの地表スナップで、ほかの Mod が独自のヒントを表示します）。これらを開くと固定を解除します。
+- 表示されない：地図上に独自のツールを描くウィンドウ（橋とトンネル・踏切・ダブルスリップスイッチ）と、地図上の物を持たないウィンドウ（財務・設定など）。
 - 建物や水面の上では、屋根や水面ではなく、その下の地面の高さを表示します。
 
 ### 互換性
