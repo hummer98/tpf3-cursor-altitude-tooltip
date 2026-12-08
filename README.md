@@ -11,9 +11,9 @@ tooltip adds the height difference (signed), the horizontal distance and the
 incline (%) between the point where you pressed the key and the cursor, and
 a line connects the two points. Release the key and everything disappears.
 
-Tap the key (a short press) to pin the start point: the measurement stays
-after you let go, so you can move the mouse freely, for example to read the
-distance from an industry. Tap again to unpin.
+With an industry, town, station or vehicle window open, the measurement
+starts at that object instead of where you pressed the key, so you can read
+the distance from an industry by holding the key and pointing at the place.
 
 Useful to check whether a road or track will fit between two places before
 you build it.
@@ -25,10 +25,13 @@ you build it.
   and incline (whole percent) from where you pressed the key, and a line
   between the two points. Within 1 m of that point only the altitude shows;
   the line appears from 24 m.
-- Tap the key (shorter than 0.3 s) to pin the start point; the
-  measurement and the line stay without holding the key. Tap again to
-  unpin. Holding the key while pinned measures from the new press, and the
-  pin comes back when you let go. Opening a build tool or a layer unpins.
+- With an entity window open, the start point is that object: an
+  industry, town, building or depot (its centre), a station (the middle of
+  its stations), a vehicle (its first car, following it as it moves). With
+  several windows open, the one you clicked last counts. Windows without a
+  place on the map (a line, for example) measure from where you pressed
+  the key. If the window closes while you hold the key, the measurement
+  keeps going from the object on the map view, with the line.
 - Also inside entity windows: industry, town, station, vehicle, line,
   maintenance building, warehouse, person, animal, town building and other
   building windows. There the tooltip shows the text only; the window keeps its own
@@ -46,7 +49,7 @@ you build it.
   only; in windows the tooltip shows the text.
 - Not shown while a build tool, the build menu or a layer is open
   (construction mode: there the key is the game's Surface Snapping, and
-  other mods show their own tooltips). Opening one drops the pin.
+  other mods show their own tooltips).
 - Shows only in windows that use the game's default map tooltip. Windows
   without it show nothing of this mod, for example windows that draw their
   own tool on the map (bridge and tunnel, railroad crossing, double slip
@@ -133,7 +136,7 @@ upload would then create a second mod.io page. Tool tests: `python3 -m unittest 
 キーを押したままマウスを動かすと、押し始めた地点からカーソルまでの高度差（符号つき）・水平の距離・勾配（%）も表示し、2 点の間に線を引きます。
 キーを離すと、すべて消えます。
 
-キーを短く押すと始点を固定します。キーを離しても計測が続くので、マウスを自由に動かせます（産業からの距離を見るときなど）。もう一度短く押すと固定を解除します。
+産業・町・駅・車両のウィンドウを開いているときは、キーを押した地点ではなく、その物から計測します。キーを押したまま目的の場所を指すと、産業からの距離が分かります。
 
 道路や線路を引く前に、2 地点の間に収まるかを見るのに使えます。
 
@@ -141,7 +144,7 @@ upload would then create a second mod.io page. Tool tests: `python3 -m unittest 
 
 - マウスカーソル下の地形の標高を小数1桁で表示します。
 - キーを押している間、押し始めた地点からの高度差（符号つき）・水平の距離・勾配（整数の %）を表示し、2 点の間に線を引きます。押し始めた地点から 1 m 以内では、標高だけを表示します。線は 24 m から出ます。
-- キーを短く押す（0.3 秒未満）と始点を固定し、キーを離しても計測と線が残ります。もう一度短く押すと解除します。固定中にキーを長押しすると、押した地点から計測し、離すと固定した始点に戻ります。建設ツールやレイヤーを開くと固定を解除します。
+- エンティティのウィンドウを開いているときは、その物が始点です。産業・町・建物・車庫はその中心、駅は駅の中ほど、車両は先頭の車両（動けば追います）。複数のウィンドウを開いているときは、最後にクリックしたウィンドウの物です。地図上の場所を持たないウィンドウ（路線など）では、キーを押した地点から計測します。キーを押したままウィンドウを閉じると、地図画面でその物からの計測と線が続きます。
 - エンティティのウィンドウを開いている間も表示します。産業・町・駅・車両・路線・メンテナンス用建物・貨物倉庫・人・動物・町の建物・その他の建物のウィンドウです。ウィンドウでは文字だけを表示し、線は引きません（ウィンドウが描く集客範囲や貨物の流れをそのまま残すため）。
 - ゲームの単位設定（メートル／フィート）に従います。
 - キー割り当てに従います。ゲームのキー設定で「地表スナップ」に割り当てたキーで表示されます。
@@ -150,7 +153,7 @@ upload would then create a second mod.io page. Tool tests: `python3 -m unittest 
 ### 表示される場面・されない場面
 
 - 表示される：地図画面。エンティティのウィンドウ（産業・町・駅・車両・路線・メンテナンス用建物・貨物倉庫・人・動物・町の建物・その他の建物）を開いていても表示します。線は地図画面だけで引き、ウィンドウでは文字だけを表示します。
-- 表示されない：建設ツール・建設メニュー・レイヤーの使用中（建設モードでは、キーがゲームの地表スナップで、ほかの Mod が独自のヒントを表示します）。これらを開くと固定を解除します。
+- 表示されない：建設ツール・建設メニュー・レイヤーの使用中（建設モードでは、キーがゲームの地表スナップで、ほかの Mod が独自のヒントを表示します）。
 - ゲームの標準の地図のヒントを使うウィンドウでだけ表示します。使わないウィンドウでは表示しません。たとえば、地図上に独自のツールを描くウィンドウ（橋とトンネル・踏切・ダブルスリップスイッチ）と、地図上の物を持たないウィンドウ（財務・設定など）。
 - 建物や水面の上では、屋根や水面ではなく、その下の地面の高さを表示します。
 
