@@ -13,8 +13,15 @@
 --
 -- The combined function is also the fallback action of entity windows that
 -- bring none of their own (e.g. only pinned windows open), so the altitude
--- shows there too; layers, tools and windows with their own action (station,
--- vehicle, line, industry, town, ...) are not affected.
+-- shows there too. Windows with their own action (station, vehicle, line,
+-- industry, town, ...) are reached through the setter the view manager
+-- hands them (see "entity windows" below). Layers and tools, construction
+-- mode included (there the key is the base Surface Snapping and other mods
+-- show their tooltips), are their own tool stack entries and not affected.
+--
+-- A short press (TAP_SECONDS) pins the start point: the tooltip and the
+-- line stay after the release until the next short press, or until a tool
+-- or layer on top stops the view's steps (PIN_GAP_SECONDS).
 --
 -- The replacement tooltip is the base TerrainTooltip "Height" idea (layer
 -- terrain prints api.gui.mouse.getTerrainPosition().z), shown only while the
@@ -141,13 +148,17 @@ local function appTime()
 	return nil
 end
 
--- key, terrain position and origin for this step
+-- For this step: whether we measure (key held, or a point pinned), the
+-- terrain position, and the point to measure from (the press point while
+-- held, else the pin)
 function map.sample()
 	local held = isHeld()
 	local now = appTime()
 	if not held then
-		map.tracker.update(false, false, nil, now)
-		return false, false, nil, nil
+		local pin = map.tracker.update(false, false, nil, now)
+		if not pin then return false, false, nil, nil end
+		local has, pos = terrainPos()
+		return true, has, pos, pin
 	end
 	local has, pos = terrainPos()
 	return true, has, pos, map.tracker.update(true, has, pos, now)
@@ -175,8 +186,10 @@ end
 
 -- the line's snapped end points for this step, or nil (no line)
 function map.stepLine()
-	if map.LINE_MODE ~= "arrow" and map.LINE_MODE ~= "zone" then return nil end
+	-- sampled in every mode: the samples also tell the tracker that the
+	-- view still steps (PIN_GAP_SECONDS)
 	local held, has, pos, origin = map.sample()
+	if map.LINE_MODE ~= "arrow" and map.LINE_MODE ~= "zone" then return nil end
 	if not held or not has then return nil end
 	return core.lineKey(origin, pos, map.LINE_GRID)
 end
@@ -295,25 +308,68 @@ end
 -- test input (tf3ctl event hummer_cat.test --param ...)
 ------------------------------------------------------------------------
 
+-- which view sampled last: "map" (the plain map view) or the entity
+-- window's content recipe (e.g. "IndustryWindowContent"), and whether that
+-- window's render swapped a tooltip (false: it has no entity tooltip, so
+-- nothing of ours shows there). For the test report only.
+map.screen = nil
+map.screenTooltip = nil
+
+local function cursorParam(c)
+	if type(c) ~= "table" then return nil end
+	return core.copyPos({ x = tonumber(c.x or c[1]), y = tonumber(c.y or c[2]), z = tonumber(c.z or c[3]) })
+end
+
+local function fmtPos(o)
+	return o and string.format("%.1f,%.1f,%.1f", o.x, o.y, o.z) or "nil"
+end
+
+-- the last tap event handled: every mounted view registers the event, and
+-- one tap must toggle once (the same param table, or within TEST_TAP_GAP)
+local lastTestTap = { param = nil, at = nil }
+map.TEST_TAP_GAP = 0.5
+
 -- { hold = true, cursor = {x, y, z} }: as if the key were down and the
 -- cursor on that terrain point (cursor left out: the real mouse);
 -- { hold = false } or {}: back to the real key and mouse;
+-- { tap = true, cursor = ... }: a short press there (cursor left out: the
+--   real mouse), through the same toggle as the key: pins, or drops the pin;
+-- { pin = true, cursor = ... } / { pin = false }: pins there / drops the pin
+--   (the same however often it arrives);
 -- { report = true } (with or without the above): one log line of the state.
 function map.onTestEvent(param)
 	if type(param) ~= "table" then param = {} end
+	local keep = param.report == true or param.tap ~= nil or param.pin ~= nil
 	if param.hold == true then
-		local c = param.cursor
-		local pos = type(c) == "table" and core.copyPos({ x = tonumber(c.x or c[1]), y = tonumber(c.y or c[2]), z = tonumber(c.z or c[3]) }) or nil
-		map.testInput = { held = true, pos = pos }
-	elseif param.hold == false or param.report ~= true then
+		map.testInput = { held = true, pos = cursorParam(param.cursor) }
+	elseif param.hold == false or not keep then
 		map.testInput = nil
+	end
+	if param.tap == true or param.pin ~= nil then
+		local pos = cursorParam(param.cursor)
+		if not pos and param.pin ~= false then
+			local has, p = terrainPos()
+			pos = has and core.copyPos(p) or nil
+		end
+		if param.pin == true then
+			map.tracker.pin = pos
+		elseif param.pin == false then
+			map.tracker.pin = nil
+		else
+			local now = appTime()
+			local dup = lastTestTap.param == param
+				or (now and lastTestTap.at and math.abs(now - lastTestTap.at) < map.TEST_TAP_GAP)
+			if not dup and (pos or map.tracker.pin) then map.tracker.tap(pos) end
+			lastTestTap.param, lastTestTap.at = param, now
+		end
 	end
 	if param.report == true then
 		local o = map.tracker.origin
 		local key = map.stepLine()
-		pcall(debugPrint, string.format("[CAT] test: mode=%s held=%s origin=%s line=%s arrow=%s text=%s",
-			tostring(map.LINE_MODE), tostring(map.tracker.held),
-			o and string.format("%.1f,%.1f,%.1f", o.x, o.y, o.z) or "nil",
+		pcall(debugPrint, string.format("[CAT] test: mode=%s held=%s origin=%s pinned=%s pin=%s screen=%s tooltip=%s line=%s arrow=%s text=%s",
+			tostring(map.LINE_MODE), tostring(map.tracker.held), fmtPos(o),
+			tostring(map.tracker.pin ~= nil), fmtPos(map.tracker.pin),
+			tostring(map.screen), tostring(map.screenTooltip),
 			key and table.concat(key, ",") or "nil",
 			tostring(lastArrow.config ~= nil and sameKey(key, lastArrow.key)),
 			string.format("%q", tostring(map.stepText()))))
@@ -368,6 +424,11 @@ end
 -- (also when the render throws).
 -- The hooks our action adds, the same ones on every render (react keeps
 -- hooks by call order). Returns the line key, or nil.
+local function stepMapLine()
+	map.screen, map.screenTooltip = "map", true
+	return map.stepLine()
+end
+
 local function useLine(mods)
 	local react = mods.react
 	local ok, key = pcall(function()
@@ -376,7 +437,7 @@ local function useLine(mods)
 			-- a tool or window taking over while the key is down
 			react.onUnmount(function() map.drawZone(nil) end)
 		end
-		return mods.engine_react_util.useStepState(map.stepLine):old()
+		return mods.engine_react_util.useStepState(stepMapLine):old()
 	end)
 	if not ok then
 		reportOnce("lineErr", "line state failed: " .. tostring(key))
@@ -397,6 +458,7 @@ function map.wrapCombinedFn(original, sru, mods)
 	return function(params, ...)
 		local inner = original(params, ...)
 		return function(...)
+			map.installWindows(mods)
 			local key = useLine(mods)
 			local layer
 			if map.LINE_MODE == "arrow" and key then
@@ -446,6 +508,142 @@ function map.wrapCombinedFn(original, sru, mods)
 	end
 end
 
+------------------------------------------------------------------------
+-- entity windows
+------------------------------------------------------------------------
+
+-- Why here: every entity window (industry, town, station, vehicle, line,
+-- ...) hands its map action to the view manager through the setActionFn
+-- that view_manager.tl passes to make_entity_window.makeEntityWindowContent
+-- (called through the module table; construction windows call it again for
+-- their parts, and construction entity window scripts get the same setter).
+-- Wrapping that setter reaches each window's action and nothing else:
+-- construction tools, layers and the build menu are their own tool stack
+-- entries and never render inside it, so their tooltips (where Alt is the
+-- base Surface Snapping, and other mods show theirs) stay untouched.
+--
+-- During a window action's render, builtin.ActionTooltip is swapped: a
+-- tooltip of recipe DefaultEntityToolTip (the industry and town windows
+-- build it themselves; station, vehicle, line, maintenance, warehouse,
+-- person, animal ... get it from selector_react_util.makeDefaultSelector
+-- Tooltips) gets our recipe, with the window's param (entity ref and its
+-- filter) passed on, so the window's usual tooltip shows when ours has no
+-- text. Windows draw no line of ours: most bring their own LayerConfig
+-- (catchment, cargo flows, ...) and the engine uses one, so the arrow would
+-- replace what the window draws.
+
+-- original window action -> our wrap of it (the setter is called again
+-- each step with the same function; the same wrap keeps the view manager's
+-- "same action" check working), and the set of our wraps (a setter of
+-- ours may hand an action to another setter of ours: the construction
+-- window's parts)
+local actionWraps = setmetatable({}, { __mode = "k" })
+local ourActions = setmetatable({}, { __mode = "k" })
+local setterWraps = setmetatable({}, { __mode = "k" })
+
+-- "IndustryWindowContent/<nil>" -> "IndustryWindowContent"
+local function screenName(key2)
+	if type(key2) ~= "string" then return "window" end
+	return key2:match("^([^/]+)") or key2
+end
+
+-- one sample per step while the window's action is mounted (keeps the
+-- pin alive across map view <-> window, sees the key go up), never a
+-- re-render of the window's action: the value is always nil
+local function useWindowSample(mods, screen)
+	local ok, err = pcall(function()
+		mods.react.onEvent(map.TEST_EVENT, function(_name, param) map.onTestEvent(param) end)
+		mods.engine_react_util.useStepState(function()
+			map.screen = screen
+			map.sample()
+			return nil
+		end)
+	end)
+	if not ok then reportOnce("winSampleErr", "window sample failed: " .. tostring(err)) end
+end
+
+function map.wrapWindowAction(fn, screen, mods)
+	if type(fn) ~= "function" or ourActions[fn] then return fn end
+	local cached = actionWraps[fn]
+	if cached then return cached end
+	local ours = map.makeRecipe(mods)
+	local builtin = mods.builtin
+	local w = function(...)
+		useWindowSample(mods, screen)
+		local baseAT = builtin.ActionTooltip
+		local swapped = false
+		builtin.ActionTooltip = function(p, ...)
+			-- only the one-table call naming the base entity tooltip
+			if select("#", ...) == 0 and type(p) == "table" and p.recipe ~= nil
+				and p.recipe == mods.tooltips.DefaultEntityToolTip then
+				local q = {}
+				for k, v in pairs(p) do q[k] = v end
+				q.recipe = ours
+				swapped = true
+				return baseAT(q)
+			end
+			return baseAT(p, ...)
+		end
+		local ok, node = pcall(fn, ...)
+		builtin.ActionTooltip = baseAT
+		if map.screen == screen then map.screenTooltip = swapped end
+		if not ok then error(node, 0) end
+		return node
+	end
+	actionWraps[fn] = w
+	ourActions[w] = true
+	return w
+end
+
+-- our setter in place of the view manager's: the same calls, each action
+-- wrapped (nil, "no action", passes as is)
+function map.wrapSetter(setter, mods)
+	if type(setter) ~= "function" then return setter end
+	local cached = setterWraps[setter]
+	if cached then return cached end
+	local w = function(actionFn, key2, ...)
+		return setter(map.wrapWindowAction(actionFn, screenName(key2), mods), key2, ...)
+	end
+	setterWraps[setter] = w
+	setterWraps[w] = w
+	return w
+end
+
+function map.wrapMakeWindowContent(original, mods)
+	return function(entity, gameCtx, isMapEditor, isSandboxMode, skipConstruction, setActionFnAndProxy, ...)
+		if type(setActionFnAndProxy) == "table" and type(setActionFnAndProxy[1]) == "function" then
+			-- a new table: the caller's is not ours to change; the proxy (what
+			-- the windows compare instead of the function) stays the same
+			local s = {}
+			for k, v in pairs(setActionFnAndProxy) do s[k] = v end
+			s[1] = map.wrapSetter(setActionFnAndProxy[1], mods)
+			setActionFnAndProxy = s
+		end
+		return original(entity, gameCtx, isMapEditor, isSandboxMode, skipConstruction, setActionFnAndProxy, ...)
+	end
+end
+
+-- the window wrap in place, per make_entity_window module (a new one each
+-- game load)
+local windowsWrapped = setmetatable({}, { __mode = "k" })
+
+-- Called from the plain map view's first render, not at bootstrap: by then
+-- the view manager has loaded make_entity_window (this only looks it up),
+-- and a failure here leaves the map view's tooltip working.
+function map.installWindows(mods)
+	if mods.windowsTried then return end
+	mods.windowsTried = true
+	local ok, err = pcall(function()
+		local mew = mods.ug "/gui/entity_window/make_entity_window.tl"
+		if type(mew) ~= "table" or windowsWrapped[mew] then return end
+		local current = mew.makeEntityWindowContent
+		if type(current) ~= "function" then error("makeEntityWindowContent not found") end
+		mew.makeEntityWindowContent = map.wrapMakeWindowContent(current, mods)
+		windowsWrapped[mew] = true
+	end)
+	if not ok then reportOnce("winInstallErr", "entity windows not wrapped: " .. tostring(err)) end
+end
+
 -- the wrap last installed: install runs again on every game load, and this
 -- module may outlive a load while selector_react_util is loaded afresh, so
 -- "already done" is told by the function in place, not by a flag
@@ -461,6 +659,7 @@ function map.install(ug)
 	if type(sru.makeDefaultSelectorTooltips) ~= "function" then error("makeDefaultSelectorTooltips not found") end
 	if current == wrapped then return end
 	local mods = {
+		ug = ug,
 		react = ug "::/gui/main/react.lua",
 		builtin = ug "::/gui/main/builtin.lua",
 		tooltips = ug "/gui/main/game_tooltips.tl",
@@ -472,7 +671,9 @@ function map.install(ug)
 	zoneDrawn = "unknown"
 	lastArrow.key, lastArrow.config = nil, nil
 	map.testInput = nil
-	-- no origin carried over from the last game
+	map.screen, map.screenTooltip = nil, nil
+	lastTestTap.param, lastTestTap.at = nil, nil
+	-- no origin or pin carried over from the last game
 	map.tracker = core.newTracker()
 	wrapped = map.wrapCombinedFn(current, sru, mods)
 	sru.makeDefaultSelectorCombinedFn = wrapped

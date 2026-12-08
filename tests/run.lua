@@ -164,6 +164,94 @@ test("tracker: reads a userdata Vec3f", function()
 	eq(core.copyPos(bad), nil)
 end)
 
+test("tracker: a short press pins, a second short press drops the pin", function()
+	local t = core.newTracker()
+	eq(t.update(false, false, nil, 0.0), nil, "key up seen first")
+	t.update(true, true, { x = 1, y = 2, z = 3 }, 1.0)
+	local pin = t.update(false, false, nil, 1.0 + core.TAP_SECONDS - 0.1)
+	eq(pin and pin.x, 1, "pinned at the press point")
+	-- the pin stays after the release, step after step
+	eq(t.update(false, false, nil, 1.5).y, 2)
+	eq(t.update(false, false, nil, 2.0).z, 3)
+	-- a second tap, anywhere, drops it
+	t.update(true, true, { x = 50, y = 0, z = 0 }, 2.1)
+	eq(t.update(false, false, nil, 2.2), nil, "unpinned")
+	eq(t.pin, nil)
+end)
+
+test("tracker: a long press measures as before and pins nothing", function()
+	local t = core.newTracker()
+	t.update(false, false, nil, 0.0)
+	t.update(true, true, { x = 1, y = 0, z = 0 }, 1.0)
+	eq(t.update(true, true, { x = 9, y = 0, z = 0 }, 1.2).x, 1)
+	eq(t.update(true, true, { x = 9, y = 0, z = 0 }, 1.0 + core.TAP_SECONDS + 0.05).x, 1)
+	eq(t.update(false, false, nil, 1.0 + core.TAP_SECONDS + 0.1), nil, "released: nothing")
+	eq(t.pin, nil)
+end)
+
+test("tracker: a long press while pinned measures from the new press, back to the pin after", function()
+	local t = core.newTracker()
+	t.update(false, false, nil, 0.0)
+	t.update(true, true, { x = 1, y = 0, z = 0 }, 1.0)
+	t.update(false, false, nil, 1.1)
+	t.update(true, true, { x = 20, y = 0, z = 0 }, 2.0)
+	eq(t.update(true, true, { x = 30, y = 0, z = 0 }, 2.5).x, 20, "held: from the new press")
+	eq(t.update(false, false, nil, 2.6).x, 1, "released: the pin again")
+end)
+
+test("tracker: a short press over the sky pins nothing; with a pin it drops it", function()
+	local t = core.newTracker()
+	t.update(false, false, nil, 0.0)
+	t.update(true, false, nil, 1.0)
+	eq(t.update(false, false, nil, 1.1), nil, "no point to pin")
+	eq(t.pin, nil)
+	t.update(true, true, { x = 1, y = 0, z = 0 }, 2.0)
+	t.update(false, false, nil, 2.1)
+	assert(t.pin, "pinned")
+	t.update(true, false, nil, 3.0)
+	eq(t.update(false, false, nil, 3.1), nil, "a tap over the sky unpins")
+end)
+
+test("tracker: a gap in the samples (a tool or layer on top) drops the pin", function()
+	local t = core.newTracker()
+	t.update(false, false, nil, 0.0)
+	t.update(true, true, { x = 1, y = 0, z = 0 }, 1.0)
+	t.update(false, false, nil, 1.1)
+	eq(t.update(false, false, nil, 1.1 + core.PIN_GAP_SECONDS - 0.1).x, 1, "steady steps keep it")
+	eq(t.update(false, false, nil, 1.0 + 2 * core.PIN_GAP_SECONDS + 0.2), nil, "gap: gone")
+end)
+
+test("tracker: a key already down at the first sample or after a gap is no tap", function()
+	-- first sample: the key may have gone down in construction mode
+	local t = core.newTracker()
+	t.update(true, true, { x = 1, y = 0, z = 0 }, 1.0)
+	eq(t.update(false, false, nil, 1.1), nil, "first sample held: no pin")
+	-- after a gap: the same
+	local u = core.newTracker()
+	u.update(false, false, nil, 0.0)
+	u.update(true, true, { x = 1, y = 0, z = 0 }, 0.0 + core.STALE_SECONDS + 1)
+	eq(u.update(false, false, nil, 0.0 + core.STALE_SECONDS + 1.1), nil, "after a gap: no pin")
+	-- the next real press is a tap again
+	u.update(true, true, { x = 2, y = 0, z = 0 }, core.STALE_SECONDS + 1.5)
+	eq(u.update(false, false, nil, core.STALE_SECONDS + 1.6).x, 2)
+end)
+
+test("tracker: without a clock no tap, no pin", function()
+	local t = core.newTracker()
+	t.update(false, false, nil)
+	t.update(true, true, { x = 1, y = 0, z = 0 })
+	eq(t.update(false, false, nil), nil)
+	eq(t.pin, nil)
+end)
+
+test("tracker: tap() toggles; nil pos with no pin pins nothing", function()
+	local t = core.newTracker()
+	eq(t.tap(nil), nil)
+	eq(t.tap({ x = 1, y = 2, z = 3 }).x, 1)
+	eq(t.tap({ x = 9, y = 9, z = 9 }), nil, "second tap unpins")
+	eq(t.tap("junk"), nil)
+end)
+
 test("measure: signed height, horizontal distance, incline", function()
 	local m = core.measure({ x = 0, y = 0, z = 10 }, { x = 30, y = 40, z = 15 })
 	eq(m.dz, 5); eq(m.dist, 50); eq(m.incline, 0.1)
@@ -361,7 +449,15 @@ local function newMods()
 			}
 		end
 	end
+	-- like the base: a window's content registers its action through the
+	-- setActionFnAndProxy pair it is given; the stub records the call
+	local mew = { calls = {} }
+	mew.makeEntityWindowContent = function(entity, gameCtx, isMapEditor, isSandboxMode, skipConstruction, setActionFnAndProxy, closeCond, closeFn)
+		mew.calls[#mew.calls + 1] = { entity = entity, pair = setActionFnAndProxy, closeCond = closeCond, closeFn = closeFn }
+		return { kind = "WindowContent", entity = entity, pair = setActionFnAndProxy }
+	end
 	local files = {
+		["/gui/entity_window/make_entity_window.tl"] = mew,
 		["::/gui/main/selector_react_util.tl"] = sru,
 		["::/gui/main/react.lua"] = react,
 		["::/gui/main/builtin.lua"] = builtin,
@@ -369,7 +465,8 @@ local function newMods()
 		["/gui/main/engine_react_util.tl"] = engine_react_util,
 	}
 	local function ug(path) return assert(files[path], "unexpected require " .. path) end
-	return { ug = ug, sru = sru, react = react, builtin = builtin, baseTooltips = baseTooltips }
+	return { ug = ug, sru = sru, react = react, builtin = builtin, baseTooltips = baseTooltips,
+		tooltips = tooltips, mew = mew, engine_react_util = engine_react_util }
 end
 
 local function freshMap()
@@ -967,7 +1064,7 @@ test("test event: holds the key at given points without a key or mouse", functio
 	local before = #logs
 	ev(map.TEST_EVENT, { report = true })
 	eq(#logs, before + 1)
-	assert(logs[#logs]:find("held=true origin=0.0,0.0,10.0 line=0,0,10,30,40,15 arrow=true", 1, true), logs[#logs])
+	assert(logs[#logs]:find("held=true origin=0.0,0.0,10.0 pinned=false pin=nil screen=map tooltip=true line=0,0,10,30,40,15 arrow=true", 1, true), logs[#logs])
 	assert(logs[#logs]:find("勾配: +10%", 1, true), "text in the report")
 	ev(map.TEST_EVENT, { hold = false })
 	eq(map.testInput, nil)
@@ -1093,6 +1190,449 @@ test("next game load drops a held origin", function()
 	map.install(m2.ug)
 	eq(map.tracker.origin, nil)
 	eq(renderAt(m2, true, { x = 40, y = 0, z = 0 }).children[1].text, "標高: 0.0 m")
+end)
+
+------------------------------------------------------------------------
+-- cat_map: pinning (a short press)
+------------------------------------------------------------------------
+
+local function clockAt(t0)
+	local c = { t = t0 }
+	api.util.getApplicationTime = function() return c.t end
+	return c
+end
+
+test("pinned: tooltip and arrow stay after the release, a second tap drops them", function()
+	resetApi()
+	local map, m = freshMap(), newMods()
+	map.install(m.ug)
+	local c = clockAt(100)
+	renderAt(m, false, { x = 0, y = 0, z = 0 })
+	c.t = 100.1
+	renderAt(m, true, { x = 0, y = 0, z = 10 })
+	c.t = 100.2
+	local out, node = renderAt(m, false, { x = 30, y = 40, z = 15 })
+	eq(out.children[1].text, "標高: 15.0 m\n高度差: +5.0 m\n距離: 50 m\n勾配: +10%", "measures from the pin")
+	assert(findChild(node, "LayerConfigNode"), "arrow while pinned")
+	c.t = 100.5
+	out = renderAt(m, false, { x = 0, y = 0, z = 12 })
+	eq(out.children[1].text, "標高: 12.0 m", "near the pin: altitude only")
+	c.t = 101.0
+	renderAt(m, true, { x = 90, y = 0, z = 0 })
+	c.t = 101.1
+	out, node = renderAt(m, false, { x = 90, y = 0, z = 0 })
+	eq(out.children[1].kind, "Default", "unpinned: the usual tooltip")
+	eq(findChild(node, "LayerConfigNode"), nil)
+end)
+
+test("pinned: the cursor over the sky shows the usual tooltip, the pin stays", function()
+	resetApi()
+	local map, m = freshMap(), newMods()
+	map.install(m.ug)
+	local c = clockAt(100)
+	renderAt(m, false, { x = 0, y = 0, z = 0 })
+	c.t = 100.1; renderAt(m, true, { x = 0, y = 0, z = 10 })
+	c.t = 100.2; renderAt(m, false, { x = 0, y = 0, z = 10 })
+	hasPos = false
+	c.t = 100.3
+	local out, node = renderAt(m, false, nil)
+	eq(out.children[1].kind, "Default")
+	eq(findChild(node, "LayerConfigNode"), nil)
+	hasPos = true
+	c.t = 100.4
+	eq(renderAt(m, false, { x = 30, y = 40, z = 15 }).children[1].text:find("距離: 50 m", 1, true) ~= nil, true)
+end)
+
+test("pinned: a tool or layer on top (the view stops stepping) drops the pin", function()
+	resetApi()
+	local map, m = freshMap(), newMods()
+	map.install(m.ug)
+	local c = clockAt(100)
+	renderAt(m, false, { x = 0, y = 0, z = 0 })
+	c.t = 100.1; renderAt(m, true, { x = 0, y = 0, z = 10 })
+	c.t = 100.2; renderAt(m, false, { x = 0, y = 0, z = 10 })
+	assert(map.tracker.pin, "pinned")
+	-- construction mode: the map view and the windows do not step
+	c.t = 100.2 + core.PIN_GAP_SECONDS + 0.5
+	local out, node = renderAt(m, false, { x = 300, y = 0, z = 0 })
+	eq(out.children[1].kind, "Default", "back from the tool: unpinned")
+	eq(findChild(node, "LayerConfigNode"), nil, "no arrow")
+	eq(map.tracker.pin, nil)
+end)
+
+test("a long press works as before (no pin)", function()
+	resetApi()
+	local map, m = freshMap(), newMods()
+	map.install(m.ug)
+	local c = clockAt(100)
+	renderAt(m, false, { x = 0, y = 0, z = 0 })
+	c.t = 100.1; renderAt(m, true, { x = 0, y = 0, z = 10 })
+	c.t = 100.3; renderAt(m, true, { x = 30, y = 40, z = 15 })
+	c.t = 100.1 + core.TAP_SECONDS + 0.2
+	local out, node = renderAt(m, false, { x = 30, y = 40, z = 15 })
+	eq(out.children[1].kind, "Default")
+	eq(findChild(node, "LayerConfigNode"), nil)
+	eq(map.tracker.pin, nil)
+end)
+
+test("test event: tap pins and drops once per event; pin sets; the report names the pin", function()
+	resetApi()
+	local map, m = freshMap(), newMods()
+	map.install(m.ug)
+	local c = clockAt(100)
+	renderTooltip(m)
+	local ev = m.react.events[map.TEST_EVENT]
+	local p = { tap = true, cursor = { x = 0, y = 0, z = 10 } }
+	ev(map.TEST_EVENT, p)
+	-- every mounted view hands the same event on: one toggle
+	ev(map.TEST_EVENT, p)
+	eq(map.tracker.pin and map.tracker.pin.z, 10, "pinned once")
+	pos = { x = 30, y = 40, z = 15 }
+	c.t = 100.1
+	eq(renderTooltip(m).children[1].text:find("距離: 50 m", 1, true) ~= nil, true)
+	local before = #logs
+	ev(map.TEST_EVENT, { report = true })
+	eq(#logs, before + 1)
+	assert(logs[#logs]:find("held=false origin=nil pinned=true pin=0.0,0.0,10.0 screen=map tooltip=true line=0,0,10,30,40,15", 1, true), logs[#logs])
+	-- a second tap event (a new table) within TEST_TAP_GAP is the same tap
+	ev(map.TEST_EVENT, { tap = true })
+	assert(map.tracker.pin, "deduped")
+	c.t = 101.0
+	ev(map.TEST_EVENT, { tap = true })
+	eq(map.tracker.pin, nil, "second tap drops it")
+	-- pin = true / false: the same however often
+	ev(map.TEST_EVENT, { pin = true, cursor = { 1, 2, 3 } })
+	ev(map.TEST_EVENT, { pin = true, cursor = { 1, 2, 3 } })
+	eq(map.tracker.pin.y, 2)
+	ev(map.TEST_EVENT, { pin = false })
+	ev(map.TEST_EVENT, { pin = false })
+	eq(map.tracker.pin, nil)
+	-- tap over the sky with no pin: nothing
+	hasPos = false
+	c.t = 102.0
+	ev(map.TEST_EVENT, { tap = true })
+	eq(map.tracker.pin, nil)
+end)
+
+------------------------------------------------------------------------
+-- cat_map: entity windows
+------------------------------------------------------------------------
+
+-- the base selector tooltip (selector_react_util.makeDefaultSelectorTooltips):
+-- what station, vehicle, line ... windows build their tooltip with
+local function sruStyleTooltip(m, ref)
+	return m.builtin.ActionTooltip{ recipe = m.tooltips.DefaultEntityToolTip, param = { entityRef = ref } }
+end
+
+-- the industry and town windows build theirs, with a filter
+local function industryAction(m, filter, extraChild)
+	return function()
+		return m.builtin.ActionDescriptor{ children = {
+			m.builtin.ActionTooltip{ recipe = m.tooltips.DefaultEntityToolTip, param = { entityRef = "IND", filter = filter } },
+			extraChild,
+		} }
+	end
+end
+
+local function stationAction(m)
+	return function()
+		return m.builtin.ActionDescriptor{ children = { sruStyleTooltip(m, "ST") } }
+	end
+end
+
+-- opens a window the way the view manager does: the map view has
+-- rendered (the window hook is in place), the window's content is made
+-- with the view manager's setter, and the window hands it its action.
+-- Returns what the view manager's setter got, and the setter the window got.
+local function openWindow(m, action, key2)
+	renderTooltip(m)
+	local got = {}
+	local vmSetter = function(fn, k) got.fn, got.key2 = fn, k end
+	local pair = { vmSetter, "PROXY" }
+	m.mew.makeEntityWindowContent(42, {}, false, false, nil, pair, { function() end, "static" }, { function() end, "p" })
+	local call = m.mew.calls[#m.mew.calls]
+	call.pair[1](action, key2)
+	return got, call, pair, vmSetter
+end
+
+local function renderWindow(got)
+	local node = got.fn()
+	local tip = findChild(node, "ActionTooltip")
+	return tip.recipe(tip.param), tip, node
+end
+
+test("windows: the industry window's tooltip gets ours during its render, filter kept", function()
+	resetApi()
+	local map, m = freshMap(), newMods()
+	map.install(m.ug)
+	local filter = function() return true end
+	local got = openWindow(m, industryAction(m, filter), "IndustryWindowContent/<nil>")
+	held, pos = true, { x = 0, y = 0, z = 10 }
+	local out, tip = renderWindow(got)
+	eq(out.children[1].text, "標高: 10.0 m", "altitude in the window")
+	eq(tip.param.filter, filter, "the window's param passed on")
+	eq(tip.param.entityRef, "IND")
+	eq(map.screen, "IndustryWindowContent")
+	eq(map.screenTooltip, true)
+	held = false
+	out = renderWindow(got)
+	eq(out.children[1].kind, "Default", "key up: the window's usual tooltip")
+	eq(out.children[1].param.filter, filter, "with its filter")
+	eq(got.key2, "IndustryWindowContent/<nil>", "key2 untouched")
+end)
+
+test("windows: station, vehicle, line ... (selector tooltip) get ours too", function()
+	for _, k in ipairs({ "StationGroupWindowContent/x", "VehicleWindowContent/x", "LineWindowContent/x",
+		"DepotWindowContent/x", "WarehouseWindowContent/x", "PersonWindowContent/x", "AnimalWindowContent/x",
+		"TownBuildingWindowContent/x", "ConstructionWindow/x", "TownWindowContent/x" }) do
+		resetApi()
+		local map, m = freshMap(), newMods()
+		map.install(m.ug)
+		local got = openWindow(m, stationAction(m), k)
+		held, pos = true, { x = 0, y = 0, z = 7 }
+		eq(renderWindow(got).children[1].text, "標高: 7.0 m", k)
+		eq(map.screen, (k:match("^([^/]+)")))
+	end
+end)
+
+test("windows: no line of ours; the window's own LayerConfig is kept", function()
+	resetApi()
+	local map, m = freshMap(), newMods()
+	map.install(m.ug)
+	local own = m.builtin.LayerConfig{ config = "CATCHMENT" }
+	local got = openWindow(m, industryAction(m, nil, own), "IndustryWindowContent/a")
+	local c = clockAt(100)
+	held, pos = true, { x = 0, y = 0, z = 0 }
+	renderWindow(got)
+	c.t = 100.5
+	pos = { x = 200, y = 0, z = 0 }
+	local out, _, node = renderWindow(got)
+	assert(out.children[1].text:find("距離: 200 m", 1, true), "measures in the window")
+	local n = 0
+	for _, ch in ipairs(node.children) do
+		if ch.kind == "LayerConfigNode" then n = n + 1; eq(ch.config, "CATCHMENT") end
+	end
+	eq(n, 1, "only the window's layer config")
+end)
+
+test("windows: builtin.ActionTooltip put back after the render, also when it throws", function()
+	resetApi()
+	local map, m = freshMap(), newMods()
+	map.install(m.ug)
+	local realAT = m.builtin.ActionTooltip
+	local got = openWindow(m, industryAction(m), "IndustryWindowContent/a")
+	held = true
+	renderWindow(got)
+	eq(m.builtin.ActionTooltip, realAT, "put back")
+	local got2 = openWindow(m, function() error("window render failed") end, "IndustryWindowContent/b")
+	local ok, err = pcall(got2.fn)
+	eq(ok, false)
+	assert(tostring(err):find("window render failed", 1, true), "the error is passed on")
+	eq(m.builtin.ActionTooltip, realAT, "put back after the throw")
+end)
+
+test("windows: other ActionTooltip calls in the window pass through untouched", function()
+	resetApi()
+	local map, m = freshMap(), newMods()
+	map.install(m.ug)
+	local other = function() return {} end
+	local seen
+	local got = openWindow(m, function()
+		seen = m.builtin.ActionTooltip{ recipe = other, param = { x = 1 } }
+		return m.builtin.ActionDescriptor{ children = { sruStyleTooltip(m, "S") } }
+	end, "LineWindowContent/a")
+	held = true
+	renderWindow(got)
+	eq(seen.recipe, other)
+	eq(seen.param.x, 1)
+end)
+
+test("windows: wraps are stable (same setter, same action); the proxy and the caller's pair unchanged", function()
+	resetApi()
+	local map, m = freshMap(), newMods()
+	map.install(m.ug)
+	local action = industryAction(m)
+	local got, call, pair, vmSetter = openWindow(m, action, "IndustryWindowContent/a")
+	eq(pair[1], vmSetter, "caller's pair not changed")
+	eq(call.pair[2], "PROXY", "proxy kept")
+	assert(call.pair[1] ~= vmSetter, "the window got our setter")
+	local first = got.fn
+	assert(first ~= action, "action wrapped")
+	-- the next step: the view manager makes the content again
+	m.mew.makeEntityWindowContent(42, {}, false, false, nil, pair)
+	local call2 = m.mew.calls[#m.mew.calls]
+	eq(call2.pair[1], call.pair[1], "same setter")
+	call2.pair[1](action, "IndustryWindowContent/a")
+	eq(got.fn, first, "same action wrap")
+	-- no action: passes as is
+	call2.pair[1](nil, nil)
+	eq(got.fn, nil)
+	-- a pair without a function, or none: passed on untouched
+	m.mew.makeEntityWindowContent(42, {}, false, false, nil, nil)
+	eq(m.mew.calls[#m.mew.calls].pair, nil)
+	local junk = { "x", "y" }
+	m.mew.makeEntityWindowContent(42, {}, false, false, nil, junk)
+	eq(m.mew.calls[#m.mew.calls].pair, junk)
+end)
+
+test("windows: a construction window's parts (our setter inside ours) wrap once", function()
+	resetApi()
+	local map, m = freshMap(), newMods()
+	map.install(m.ug)
+	local got, call = openWindow(m, industryAction(m), "ConstructionWindow/a")
+	local ours = call.pair[1]
+	-- like makeSetActionFnWithCombinedKey: a new setter over ours
+	local combined = function(fn, k) return ours(fn, "ConstructionWindow/" .. tostring(k)) end
+	m.mew.makeEntityWindowContent(43, {}, false, false, true, { combined, "P2" })
+	m.mew.calls[#m.mew.calls].pair[1](industryAction(m), "StationWindow")
+	local realAT = m.builtin.ActionTooltip
+	local depth = 0
+	m.builtin.ActionTooltip = function(p) depth = depth + 1; return realAT(p) end
+	held = true
+	local out = renderWindow(got)
+	eq(depth, 1, "the tooltip swapped once")
+	eq(out.children[1].kind, "TextView")
+	-- handing our setter in again does not wrap it twice
+	m.mew.makeEntityWindowContent(44, {}, false, false, true, { ours, "P3" })
+	eq(m.mew.calls[#m.mew.calls].pair[1], ours)
+end)
+
+test("windows: a short press in a window pins; the pin carries to the map view and back", function()
+	resetApi()
+	local map, m = freshMap(), newMods()
+	map.install(m.ug)
+	local c = clockAt(100)
+	local got = openWindow(m, industryAction(m), "IndustryWindowContent/a")
+	held, pos = false, { x = 0, y = 0, z = 10 }
+	renderWindow(got)
+	c.t = 100.1; held = true; renderWindow(got)
+	c.t = 100.2; held = false
+	pos = { x = 30, y = 40, z = 15 }
+	local out = renderWindow(got)
+	assert(out.children[1].text:find("距離: 50 m", 1, true), "pinned in the window")
+	-- the window closes: the map view shows the pin
+	c.t = 100.3
+	local mapOut, node = renderAt(m, false, { x = 30, y = 40, z = 15 })
+	assert(mapOut.children[1].text:find("距離: 50 m", 1, true), "pinned in the map view")
+	assert(findChild(node, "LayerConfigNode"), "the map view draws the arrow")
+	-- the window's test event reports where it shows
+	renderWindow(got)
+	local before = #logs
+	m.react.events[map.TEST_EVENT](map.TEST_EVENT, { report = true })
+	eq(#logs, before + 1)
+	assert(logs[#logs]:find("pinned=true pin=0.0,0.0,10.0 screen=IndustryWindowContent tooltip=true", 1, true), logs[#logs])
+end)
+
+test("windows: a window without an entity tooltip reports tooltip=false, nothing of ours", function()
+	resetApi()
+	local map, m = freshMap(), newMods()
+	map.install(m.ug)
+	local got = openWindow(m, function() return m.builtin.ActionDescriptor{ children = { { kind = "ProposalViewer" } } } end,
+		"BridgeTunnelWindowContent/a")
+	held = true
+	got.fn()
+	eq(map.screen, "BridgeTunnelWindowContent")
+	eq(map.screenTooltip, false)
+end)
+
+test("windows: the window hook is looked up once; a failure logs once, the map view still works", function()
+	resetApi()
+	local map, m = freshMap(), newMods()
+	map.install(m.ug)
+	renderTooltip(m)
+	local w = m.mew.makeEntityWindowContent
+	renderTooltip(m)
+	eq(m.mew.makeEntityWindowContent, w, "wrapped once")
+	-- a load without make_entity_window (or with another shape)
+	local map2, m2 = freshMap(), newMods()
+	m2.mew.makeEntityWindowContent = nil
+	map2.install(m2.ug)
+	local before = #logs
+	renderTooltip(m2)
+	held = true
+	eq(renderTooltip(m2).children[1].kind, "TextView", "map view tooltip still works")
+	renderTooltip(m2)
+	eq(#logs, before + 1, "one log line")
+	assert(logs[#logs]:find("entity windows not wrapped", 1, true), logs[#logs])
+	-- next game load: the new module is wrapped
+	local m3 = newMods()
+	local orig3 = m3.mew.makeEntityWindowContent
+	map2.install(m3.ug)
+	renderTooltip(m3)
+	assert(m3.mew.makeEntityWindowContent ~= orig3, "next load wrapped")
+end)
+
+test("windows: the sample hook throwing keeps the window's tooltip, logs once", function()
+	resetApi()
+	local map, m = freshMap(), newMods()
+	map.install(m.ug)
+	local got = openWindow(m, industryAction(m), "IndustryWindowContent/a")
+	m.react.onEvent = function() error("no event hook") end
+	local before = #logs
+	held = false
+	eq(renderWindow(got).children[1].kind, "Default")
+	renderWindow(got)
+	eq(#logs, before + 1)
+	assert(logs[#logs]:find("window sample failed", 1, true), logs[#logs])
+end)
+
+------------------------------------------------------------------------
+-- construction mode: nothing of ours
+------------------------------------------------------------------------
+
+-- the construction tool, with no definition chosen, renders the base
+-- default selector action (construction.tl makeDefaultSelectorActionIfMouse
+-- -> selector_react_util.makeDefaultSelectorTooltips -> ActionTooltip of
+-- DefaultEntityToolTip). It is its own tool stack entry: rendered on its
+-- own, never inside the map view's or a window's action.
+local function constructionAction(m)
+	return function()
+		return m.builtin.ActionDescriptor{ children = {
+			{ kind = "HudIconManagerConfig" },
+			m.sru.makeDefaultSelectorTooltips("SEL"),
+			sruStyleTooltip(m, "SEL"),
+		}, terrainCirclePolicy = "Never" }
+	end
+end
+
+test("construction mode: no swap, held or pinned, with windows open or not", function()
+	resetApi()
+	local map, m = freshMap(), newMods()
+	map.install(m.ug)
+	local realAT, baseTT = m.builtin.ActionTooltip, m.sru.makeDefaultSelectorTooltips
+	local c = clockAt(100)
+	-- pinned in the map view, a window open and rendered
+	renderAt(m, false, { x = 0, y = 0, z = 0 })
+	c.t = 100.1; renderAt(m, true, { x = 0, y = 0, z = 10 })
+	c.t = 100.2; renderAt(m, false, { x = 0, y = 0, z = 10 })
+	local got = openWindow(m, industryAction(m), "IndustryWindowContent/a")
+	renderWindow(got)
+	-- the construction tool on top, the key down (Surface Snapping)
+	held = true
+	for i = 1, 3 do
+		local node = constructionAction(m)()
+		eq(node.children[2].kind, "BaseTooltip", "base selector tooltip fn " .. i)
+		eq(node.children[3].recipe, m.tooltips.DefaultEntityToolTip, "base recipe " .. i)
+		eq(m.builtin.ActionTooltip, realAT)
+		eq(m.sru.makeDefaultSelectorTooltips, baseTT)
+		-- between renders of the construction tool, a window or map render
+		-- (another entry) leaves nothing behind
+		if i == 2 then renderWindow(got); renderTooltip(m) end
+	end
+	-- no LayerConfig of ours in construction mode
+	eq(findChild(constructionAction(m)(), "LayerConfigNode"), nil)
+	-- back from construction mode: the pin is gone
+	held = false
+	c.t = 100.2 + core.PIN_GAP_SECONDS + 1
+	local out, node = renderAt(m, false, { x = 30, y = 40, z = 15 })
+	eq(out.children[1].kind, "Default", "unpinned after construction mode")
+	eq(findChild(node, "LayerConfigNode"), nil)
+	-- the key still down from Surface Snapping when the view comes back, then up: no pin
+	c.t = c.t + 10
+	held = true; renderAt(m, true, { x = 1, y = 0, z = 0 })
+	c.t = c.t + 0.1
+	renderAt(m, false, { x = 1, y = 0, z = 0 })
+	eq(map.tracker.pin, nil, "release of a press begun in construction mode is no tap")
 end)
 
 -- a small JSON decoder (objects, arrays, strings with escapes, numbers,
