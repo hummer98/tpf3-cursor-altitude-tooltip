@@ -28,7 +28,9 @@ you build it.
 - With an entity window open, the start point is that object: an
   industry, town, building or depot (its centre), a station (the middle of
   its stations), a vehicle (its first car, following it as it moves). With
-  several windows open, the one you clicked last counts. Windows without a
+  several windows open, the active one counts (the one opened or clicked
+  last; when no window is active, it measures from where you pressed the
+  key). Windows without a
   place on the map (a line, for example) measure from where you pressed
   the key. If the window closes while you hold the key, the measurement
   keeps going from the object on the map view, with the line.
@@ -144,7 +146,7 @@ upload would then create a second mod.io page. Tool tests: `python3 -m unittest 
 
 - マウスカーソル下の地形の標高を小数1桁で表示します。
 - キーを押している間、押し始めた地点からの高度差（符号つき）・水平の距離・勾配（整数の %）を表示し、2 点の間に線を引きます。押し始めた地点から 1 m 以内では、標高だけを表示します。線は 24 m から出ます。
-- エンティティのウィンドウを開いているときは、その物が始点です。産業・町・建物・車庫はその中心、駅は駅の中ほど、車両は先頭の車両（動けば追います）。複数のウィンドウを開いているときは、最後にクリックしたウィンドウの物です。地図上の場所を持たないウィンドウ（路線など）では、キーを押した地点から計測します。キーを押したままウィンドウを閉じると、地図画面でその物からの計測と線が続きます。
+- エンティティのウィンドウを開いているときは、その物が始点です。産業・町・建物・車庫はその中心、駅は駅の中ほど、車両は先頭の車両（動けば追います）。複数のウィンドウを開いているときは、アクティブなウィンドウ（最後に開いたかクリックしたもの）の物です。アクティブなウィンドウが無いときは、キーを押した地点から計測します。地図上の場所を持たないウィンドウ（路線など）では、キーを押した地点から計測します。キーを押したままウィンドウを閉じると、地図画面でその物からの計測と線が続きます。
 - エンティティのウィンドウを開いている間も表示します。産業・町・駅・車両・路線・メンテナンス用建物・貨物倉庫・人・動物・町の建物・その他の建物のウィンドウです。ウィンドウでは文字だけを表示し、線は引きません（ウィンドウが描く集客範囲や貨物の流れをそのまま残すため）。
 - ゲームの単位設定（メートル／フィート）に従います。
 - キー割り当てに従います。ゲームのキー設定で「地表スナップ」に割り当てたキーで表示されます。

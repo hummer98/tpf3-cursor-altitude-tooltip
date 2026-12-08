@@ -11,7 +11,8 @@ recorded here. The format follows
 ### Added
 - With an entity window open (industry, town, station, vehicle, building,
   ...), holding the key measures from that object instead of the press
-  point. With several windows, the last clicked one counts; windows without
+  point. With several windows, the active one (opened or clicked last)
+  counts; windows without
   a place on the map (line) measure from the press point as before.
 - The tooltip also works while an entity window is open (industry, town,
   station, vehicle, line, maintenance building, warehouse, person, animal,
