@@ -532,9 +532,10 @@ end
 -- (catchment, cargo flows, ...) and the engine uses one, so the arrow would
 -- replace what the window draws.
 
--- original window action -> our wrap of it (the setter is called again
--- each step with the same function; the same wrap keeps the view manager's
--- "same action" check working), and the set of our wraps (a setter of
+-- original window action -> our wrap of it (where a window hands the
+-- setter the same function again, the same wrap keeps the view manager's
+-- "same action" check working; windows that build a new closure on each
+-- render get a new wrap, as in vanilla), and the set of our wraps (a setter of
 -- ours may hand an action to another setter of ours: the construction
 -- window's parts)
 local actionWraps = setmetatable({}, { __mode = "k" })

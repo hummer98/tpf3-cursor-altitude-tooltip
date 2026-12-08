@@ -18,10 +18,9 @@ recorded here. The format follows
   line stays on the plain map view, so the window's own highlighting is
   untouched.
 
-### Changed
-- Nothing shows while a build tool, the build menu or a layer is open
-  (construction mode), so tooltips of the game and of other mods stay as
-  they are. Opening one drops the pin.
+- Opening a build tool, the build menu or a layer drops the pin. As
+  before, nothing of this mod shows there, so construction tooltips of the
+  game and of other mods stay as they are.
 
 ## [1.1.1] - 2026-11-27
 

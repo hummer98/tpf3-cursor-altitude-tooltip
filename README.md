@@ -47,9 +47,10 @@ you build it.
 - Not shown while a build tool, the build menu or a layer is open
   (construction mode: there the key is the game's Surface Snapping, and
   other mods show their own tooltips). Opening one drops the pin.
-- Not shown in windows that draw their own tool on the map (bridge and
-  tunnel, railroad crossing and double slip switch windows), nor in windows
-  without a map object (finances, settings and the like).
+- Shows only in windows that use the game's default map tooltip. Windows
+  without it show nothing of this mod, for example windows that draw their
+  own tool on the map (bridge and tunnel, railroad crossing, double slip
+  switch) and windows without a map object (finances, settings).
 - Over buildings and water, the ground below is measured, not the roof or
   the water surface.
 
@@ -150,7 +151,7 @@ upload would then create a second mod.io page. Tool tests: `python3 -m unittest 
 
 - 表示される：地図画面。エンティティのウィンドウ（産業・町・駅・車両・路線・メンテナンス用建物・貨物倉庫・人・動物・町の建物・その他の建物）を開いていても表示します。線は地図画面だけで引き、ウィンドウでは文字だけを表示します。
 - 表示されない：建設ツール・建設メニュー・レイヤーの使用中（建設モードでは、キーがゲームの地表スナップで、ほかの Mod が独自のヒントを表示します）。これらを開くと固定を解除します。
-- 表示されない：地図上に独自のツールを描くウィンドウ（橋とトンネル・踏切・ダブルスリップスイッチ）と、地図上の物を持たないウィンドウ（財務・設定など）。
+- ゲームの標準の地図のヒントを使うウィンドウでだけ表示します。使わないウィンドウでは表示しません。たとえば、地図上に独自のツールを描くウィンドウ（橋とトンネル・踏切・ダブルスリップスイッチ）と、地図上の物を持たないウィンドウ（財務・設定など）。
 - 建物や水面の上では、屋根や水面ではなく、その下の地面の高さを表示します。
 
 ### 互換性
