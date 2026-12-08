@@ -19,9 +19,10 @@
 -- mode included (there the key is the base Surface Snapping and other mods
 -- show their tooltips), are their own tool stack entries and not affected.
 --
--- A short press (TAP_SECONDS) pins the start point: the tooltip and the
--- line stay after the release until the next short press, or until a tool
--- or layer on top stops the view's steps (PIN_GAP_SECONDS).
+-- Everything shows only while the key is down; the release clears it. With
+-- an entity window active (industry, town, station, vehicle, ...) the
+-- measurement starts at that entity instead of the press point (see "the
+-- selected entity" below).
 --
 -- The replacement tooltip is the base TerrainTooltip "Height" idea (layer
 -- terrain prints api.gui.mouse.getTerrainPosition().z), shown only while the
@@ -148,20 +149,105 @@ local function appTime()
 	return nil
 end
 
--- For this step: whether we measure (key held, or a point pinned), the
--- terrain position, and the point to measure from (the press point while
--- held, else the pin)
+------------------------------------------------------------------------
+-- the selected entity
+------------------------------------------------------------------------
+
+-- The entity of the active entity window while its action steps, nil while
+-- the plain map view steps (set by those views: useWindowSample,
+-- stepMapLine). Only the active window's action is on the tool stack
+-- (view_manager.tl propagateActionFn hands the view manager the action of
+-- openEntityWindows[activeEntityWindow] only, else the plain map view), so
+-- with several windows open this is the one last clicked or opened.
+map.entity = nil
+
+local function isNum(v)
+	return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge
+end
+
+-- the xy centre and the bottom of an entity's bounding box, or nil (the
+-- base takes the box centre as an entity's position: entity_util.tl
+-- getPosition; the industry and town windows start their cargo arrows at it)
+local function boxPoint(e)
+	if not isNum(e) or e < 0 then return nil end
+	local bv = api.engine.getComponent(e, api.type.ComponentType.BOUNDING_VOLUME)
+	local b = bv and bv.bbox
+	if not b then return nil end
+	local mn, mx = b.min, b.max
+	return core.copyPos({ x = (mn.x + mx.x) * 0.5, y = (mn.y + mx.y) * 0.5, z = mn.z })
+end
+
+-- one entity (not a station group): its own box; else a vehicle's first
+-- carriage (the base does the same, mission_task_util.tl); else the
+-- construction it belongs to (a station, a part of a construction)
+local function pointOf(e)
+	if not isNum(e) or not api.engine.entityExists(e) then return nil end
+	local p = boxPoint(e)
+	if p then return p end
+	local cl = api.engine.getComponent(e, api.type.ComponentType.CARRIAGE_LIST)
+	if cl and cl.carriages then
+		p = boxPoint(cl.carriages[1])
+		if p then return p end
+	end
+	local scs = api.engine.system.streetConnectorSystem
+	for _, name in ipairs({ "getConstructionEntityForStation", "getConstructionEntityForSubconstruction" }) do
+		local okC, c = pcall(scs[name], e)
+		if okC then
+			p = boxPoint(c)
+			if p then return p end
+		end
+	end
+	return nil
+end
+
+-- The point an entity stands at, or nil (unknown kind, removed, unreadable:
+-- the press point is used then). A station group is the middle of its
+-- stations. The height is the terrain's at that point, as the cursor's is,
+-- so the height difference compares ground with ground (a box's bottom can
+-- sit under the ground, a town's spans the whole town); the box bottom when
+-- the terrain can't be read.
+function map.entityPosition(e)
+	if not isNum(e) then return nil end
+	local ok, p = pcall(function()
+		if not api.engine.entityExists(e) then return nil end
+		local sg = api.engine.getComponent(e, api.type.ComponentType.STATION_GROUP)
+		local stations = sg and sg.stations
+		local pt
+		if stations and #stations > 0 then
+			local n, sx, sy, sz = 0, 0, 0, 0
+			for i = 1, #stations do
+				local q = pointOf(stations[i])
+				if q then n, sx, sy, sz = n + 1, sx + q.x, sy + q.y, sz + q.z end
+			end
+			if n > 0 then pt = { x = sx / n, y = sy / n, z = sz / n } end
+		else
+			pt = pointOf(e)
+		end
+		if not pt then return nil end
+		local okH, h = pcall(function()
+			return api.engine.terrain.getHeightAt(api.type.Vec2f.new(pt.x, pt.y))
+		end)
+		if okH and isNum(h) then pt.z = h end
+		return core.copyPos(pt)
+	end)
+	if not ok then
+		reportOnce("entityPosErr", "entity position failed: " .. tostring(p))
+		return nil
+	end
+	return p
+end
+
+-- For this step: whether the key is held, the terrain position, and the
+-- point to measure from (the selected entity, else the press point)
 function map.sample()
 	local held = isHeld()
 	local now = appTime()
 	if not held then
-		local pin = map.tracker.update(false, false, nil, now)
-		if not pin then return false, false, nil, nil end
-		local has, pos = terrainPos()
-		return true, has, pos, pin
+		map.tracker.update(false, false, nil, now)
+		return false, false, nil, nil
 	end
 	local has, pos = terrainPos()
-	return true, has, pos, map.tracker.update(true, has, pos, now)
+	return true, has, pos, map.tracker.update(true, has, pos, now, map.entityPosition(map.entity))
 end
 
 -- the text for this step, or nil (usual tooltip)
@@ -186,10 +272,8 @@ end
 
 -- the line's snapped end points for this step, or nil (no line)
 function map.stepLine()
-	-- sampled in every mode: the samples also tell the tracker that the
-	-- view still steps (PIN_GAP_SECONDS)
-	local held, has, pos, origin = map.sample()
 	if map.LINE_MODE ~= "arrow" and map.LINE_MODE ~= "zone" then return nil end
+	local held, has, pos, origin = map.sample()
 	if not held or not has then return nil end
 	return core.lineKey(origin, pos, map.LINE_GRID)
 end
@@ -324,51 +408,26 @@ local function fmtPos(o)
 	return o and string.format("%.1f,%.1f,%.1f", o.x, o.y, o.z) or "nil"
 end
 
--- the last tap event handled: every mounted view registers the event, and
--- one tap must toggle once (the same param table, or within TEST_TAP_GAP)
-local lastTestTap = { param = nil, at = nil }
-map.TEST_TAP_GAP = 0.5
-
 -- { hold = true, cursor = {x, y, z} }: as if the key were down and the
 -- cursor on that terrain point (cursor left out: the real mouse);
 -- { hold = false } or {}: back to the real key and mouse;
--- { tap = true, cursor = ... }: a short press there (cursor left out: the
---   real mouse), through the same toggle as the key: pins, or drops the pin;
--- { pin = true, cursor = ... } / { pin = false }: pins there / drops the pin
---   (the same however often it arrives);
--- { report = true } (with or without the above): one log line of the state.
+-- { report = true } (with or without the above): one log line of the state:
+--   origin = the press point, entity = the selected entity and entityPos its
+--   position now, start = the point measured from (the entity's last seen
+--   position this press, else the press point).
 function map.onTestEvent(param)
 	if type(param) ~= "table" then param = {} end
-	local keep = param.report == true or param.tap ~= nil or param.pin ~= nil
 	if param.hold == true then
 		map.testInput = { held = true, pos = cursorParam(param.cursor) }
-	elseif param.hold == false or not keep then
+	elseif param.hold == false or param.report ~= true then
 		map.testInput = nil
 	end
-	if param.tap == true or param.pin ~= nil then
-		local pos = cursorParam(param.cursor)
-		if not pos and param.pin ~= false then
-			local has, p = terrainPos()
-			pos = has and core.copyPos(p) or nil
-		end
-		if param.pin == true then
-			map.tracker.pin = pos
-		elseif param.pin == false then
-			map.tracker.pin = nil
-		else
-			local now = appTime()
-			local dup = lastTestTap.param == param
-				or (now and lastTestTap.at and math.abs(now - lastTestTap.at) < map.TEST_TAP_GAP)
-			if not dup and (pos or map.tracker.pin) then map.tracker.tap(pos) end
-			lastTestTap.param, lastTestTap.at = param, now
-		end
-	end
 	if param.report == true then
-		local o = map.tracker.origin
 		local key = map.stepLine()
-		pcall(debugPrint, string.format("[CAT] test: mode=%s held=%s origin=%s pinned=%s pin=%s screen=%s tooltip=%s line=%s arrow=%s text=%s",
-			tostring(map.LINE_MODE), tostring(map.tracker.held), fmtPos(o),
-			tostring(map.tracker.pin ~= nil), fmtPos(map.tracker.pin),
+		local _h, _has, _pos, start = map.sample()
+		pcall(debugPrint, string.format("[CAT] test: mode=%s held=%s origin=%s entity=%s entityPos=%s start=%s screen=%s tooltip=%s line=%s arrow=%s text=%s",
+			tostring(map.LINE_MODE), tostring(map.tracker.held), fmtPos(map.tracker.origin),
+			tostring(map.entity), fmtPos(map.entityPosition(map.entity)), fmtPos(start),
 			tostring(map.screen), tostring(map.screenTooltip),
 			key and table.concat(key, ",") or "nil",
 			tostring(lastArrow.config ~= nil and sameKey(key, lastArrow.key)),
@@ -425,7 +484,9 @@ end
 -- The hooks our action adds, the same ones on every render (react keeps
 -- hooks by call order). Returns the line key, or nil.
 local function stepMapLine()
-	map.screen, map.screenTooltip = "map", true
+	-- the plain map view is no entity's (also when it stands in for open
+	-- windows that bring no action of their own)
+	map.screen, map.screenTooltip, map.entity = "map", true, nil
 	return map.stepLine()
 end
 
@@ -541,6 +602,24 @@ end
 local actionWraps = setmetatable({}, { __mode = "k" })
 local ourActions = setmetatable({}, { __mode = "k" })
 local setterWraps = setmetatable({}, { __mode = "k" })
+-- our wrap -> the entity of the window that handed it to the view manager
+-- (the start point while that action steps: "the selected entity")
+local actionEntity = setmetatable({}, { __mode = "k" })
+
+-- The window's entity from the proxy make_entity_window gets with the
+-- setter: the view manager passes its key entity (view_manager.tl
+-- setActionFn_compareProxy = params.keyEntity or params.keyNonEntity), and
+-- a construction window's parts get {recipe, that proxy}
+-- (make_entity_window.tl makeSetActionFnWithCombinedKey). Not a number
+-- (a non-entity window's string key, unknown shapes): nil.
+function map.proxyEntity(proxy)
+	for _ = 1, 8 do
+		if type(proxy) == "number" then return proxy end
+		if type(proxy) ~= "table" then return nil end
+		proxy = proxy[2]
+	end
+	return nil
+end
 
 -- "IndustryWindowContent/<nil>" -> "IndustryWindowContent"
 local function screenName(key2)
@@ -548,14 +627,15 @@ local function screenName(key2)
 	return key2:match("^([^/]+)") or key2
 end
 
--- one sample per step while the window's action is mounted (keeps the
--- pin alive across map view <-> window, sees the key go up), never a
--- re-render of the window's action: the value is always nil
-local function useWindowSample(mods, screen)
+-- one sample per step while the window's action is mounted (follows the
+-- selected entity, sees the key go up), never a re-render of the window's
+-- action: the value is always nil
+local function useWindowSample(mods, screen, w)
 	local ok, err = pcall(function()
 		mods.react.onEvent(map.TEST_EVENT, function(_name, param) map.onTestEvent(param) end)
 		mods.engine_react_util.useStepState(function()
 			map.screen = screen
+			map.entity = actionEntity[w]
 			map.sample()
 			return nil
 		end)
@@ -569,8 +649,9 @@ function map.wrapWindowAction(fn, screen, mods)
 	if cached then return cached end
 	local ours = map.makeRecipe(mods)
 	local builtin = mods.builtin
-	local w = function(...)
-		useWindowSample(mods, screen)
+	local w
+	w = function(...)
+		useWindowSample(mods, screen, w)
 		local baseAT = builtin.ActionTooltip
 		local swapped = false
 		builtin.ActionTooltip = function(p, ...)
@@ -597,13 +678,18 @@ function map.wrapWindowAction(fn, screen, mods)
 end
 
 -- our setter in place of the view manager's: the same calls, each action
--- wrapped (nil, "no action", passes as is)
-function map.wrapSetter(setter, mods)
+-- wrapped (nil, "no action", passes as is) and bound to the window's entity
+-- (the view manager makes a setter per window, so one setter is one entity;
+-- a setter of ours handed in again, a construction window's part, keeps the
+-- entity it was made with)
+function map.wrapSetter(setter, mods, entity)
 	if type(setter) ~= "function" then return setter end
 	local cached = setterWraps[setter]
 	if cached then return cached end
 	local w = function(actionFn, key2, ...)
-		return setter(map.wrapWindowAction(actionFn, screenName(key2), mods), key2, ...)
+		local a = map.wrapWindowAction(actionFn, screenName(key2), mods)
+		if type(a) == "function" and ourActions[a] then actionEntity[a] = entity end
+		return setter(a, key2, ...)
 	end
 	setterWraps[setter] = w
 	setterWraps[w] = w
@@ -617,7 +703,7 @@ function map.wrapMakeWindowContent(original, mods)
 			-- the windows compare instead of the function) stays the same
 			local s = {}
 			for k, v in pairs(setActionFnAndProxy) do s[k] = v end
-			s[1] = map.wrapSetter(setActionFnAndProxy[1], mods)
+			s[1] = map.wrapSetter(setActionFnAndProxy[1], mods, map.proxyEntity(setActionFnAndProxy[2]))
 			setActionFnAndProxy = s
 		end
 		return original(entity, gameCtx, isMapEditor, isSandboxMode, skipConstruction, setActionFnAndProxy, ...)
@@ -672,9 +758,8 @@ function map.install(ug)
 	zoneDrawn = "unknown"
 	lastArrow.key, lastArrow.config = nil, nil
 	map.testInput = nil
-	map.screen, map.screenTooltip = nil, nil
-	lastTestTap.param, lastTestTap.at = nil, nil
-	-- no origin or pin carried over from the last game
+	map.screen, map.screenTooltip, map.entity = nil, nil, nil
+	-- no origin carried over from the last game
 	map.tracker = core.newTracker()
 	wrapped = map.wrapCombinedFn(current, sru, mods)
 	sru.makeDefaultSelectorCombinedFn = wrapped

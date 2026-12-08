@@ -99,8 +99,9 @@ end
 --   * the step the key goes down, the cursor's position;
 --   * if the cursor was off the terrain then (sky, a window), the first
 --     terrain position after it;
---   * the key up drops it;
---   * with the key up, the pinned point (below), if any.
+--   * while an entity is selected (`entityPos`, the selected entity's
+--     position read this step), that entity's position instead (below);
+--   * the key up drops it.
 -- Calling it twice in the same step with the same input changes nothing, so
 -- the tooltip and the line may both drive it.
 -- `now` (seconds, optional): the key going up is only seen while the map
@@ -111,55 +112,28 @@ end
 -- middle of a measurement, and that must not move the origin)
 M.STALE_SECONDS = 5.0
 
--- Pinning: a press shorter than TAP_SECONDS (key down to key up, as seen by
--- update()) pins the point where it went down; the next short press drops
--- the pin. Holding the key to measure, as before, takes longer than this,
--- so the two never mix: a long press while pinned measures from its own
--- press point and the pin comes back on release.
--- (0.3 s: a deliberate tap is well under it, a press-move-release
--- measurement well over it)
-M.TAP_SECONDS = 0.3
--- The pin is dropped after a gap in the samples longer than this: the views
--- that measure stop stepping while a construction tool or a layer is on
--- top, and the pin must not come back after it. Going from the map view to
--- an entity window and back is a frame or two, well under it. (Shorter than
--- STALE_SECONDS on purpose: a pin lost to an autosave freeze is one tap to
--- set again, a pin outliving construction mode is wrong.)
-M.PIN_GAP_SECONDS = 1.0
-
+-- The selected entity: the player asked for "how far from this industry"
+-- with its window open, so its position is the start point as long as the
+-- key is down. It is read every step (a vehicle moves). When it can't be
+-- read any more during the same press (the window closed, the entity was
+-- removed), the start stays where the entity was last seen rather than
+-- jumping back to the press point; the key up drops it like the origin.
 function M.newTracker()
-	-- upSeen: a key-up sample came since the last gap, so a held key now is a
-	-- press seen from its start (else it may have gone down in construction
-	-- mode, where the key is Surface Snapping, and its release is no tap)
-	local t = { held = false, origin = nil, last = nil, pin = nil, pressAt = nil, upSeen = false }
-	-- toggles the pin: drops it, or pins `pos` (a copy) when there is none
-	function t.tap(pos)
-		if t.pin then
-			t.pin = nil
-		else
-			t.pin = M.copyPos(pos)
-		end
-		return t.pin
-	end
-	function t.update(held, hasPos, pos, now)
+	local t = { held = false, origin = nil, last = nil, entityOrigin = nil }
+	function t.update(held, hasPos, pos, now, entityPos)
 		if isNumber(now) then
-			if t.last and now - t.last > M.STALE_SECONDS then t.held, t.origin, t.pressAt = false, nil, nil end
-			if t.last and now - t.last > M.PIN_GAP_SECONDS then t.pin, t.upSeen = nil, false end
+			if t.last and now - t.last > M.STALE_SECONDS then t.held, t.origin, t.entityOrigin = false, nil, nil end
 			t.last = now
 		end
 		if held ~= true then
-			-- key up: a short press toggles the pin (only with a clock: without
-			-- one a tap can't be told from a hold, and nothing is pinned)
-			if t.held and t.pressAt and isNumber(now) and now - t.pressAt < M.TAP_SECONDS then
-				if t.pin or t.origin then t.tap(t.origin) end
-			end
-			t.held, t.origin, t.pressAt, t.upSeen = false, nil, nil, true
-			return t.pin
+			t.held, t.origin, t.entityOrigin = false, nil, nil
+			return nil
 		end
-		if not t.held then t.pressAt = (t.upSeen and isNumber(now)) and now or nil end
 		t.held = true
 		if t.origin == nil and hasPos then t.origin = M.copyPos(pos) end
-		return t.origin
+		local e = M.copyPos(entityPos)
+		if e then t.entityOrigin = e end
+		return t.entityOrigin or t.origin
 	end
 	return t
 end
