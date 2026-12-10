@@ -3,78 +3,143 @@
 		"cat_altitude": "Altitude",
 		"cat_height_difference": "Height difference",
 		"cat_distance": "Distance",
-		"cat_incline": "Incline"
+		"cat_incline": "Incline",
+		"cat_line_shape_name": "Line shape",
+		"cat_line_shape_tip": "How the line from the start point to the cursor is drawn while you hold the key. Arrow: an arrow (from 24 m). Band: a band on the ground. Off: no line.",
+		"cat_line_arrow": "Arrow",
+		"cat_line_zone": "Band",
+		"cat_line_off": "Off"
 	},
 	"ja": {
 		"cat_altitude": "標高",
 		"cat_height_difference": "高度差",
 		"cat_distance": "距離",
-		"cat_incline": "勾配"
+		"cat_incline": "勾配",
+		"cat_line_shape_name": "線の形",
+		"cat_line_shape_tip": "キーを押している間、始点からカーソルまでの線の描き方。Arrow：矢印（24 m から）。Band：地面の帯。Off：線を描かない。",
+		"cat_line_arrow": "Arrow",
+		"cat_line_zone": "Band",
+		"cat_line_off": "Off"
 	},
 	"de": {
 		"cat_altitude": "Höhe",
 		"cat_height_difference": "Höhenunterschied",
 		"cat_distance": "Entfernung",
-		"cat_incline": "Steigung"
+		"cat_incline": "Steigung",
+		"cat_line_shape_name": "Linienform",
+		"cat_line_shape_tip": "Wie die Linie vom Startpunkt zum Mauszeiger gezeichnet wird, solange die Taste gedrückt ist. Arrow: ein Pfeil (ab 24 m). Band: ein Band auf dem Boden. Off: keine Linie.",
+		"cat_line_arrow": "Arrow",
+		"cat_line_zone": "Band",
+		"cat_line_off": "Off"
 	},
 	"es": {
 		"cat_altitude": "Altitud",
 		"cat_height_difference": "Desnivel",
 		"cat_distance": "Distancia",
-		"cat_incline": "Inclinación"
+		"cat_incline": "Inclinación",
+		"cat_line_shape_name": "Forma de la línea",
+		"cat_line_shape_tip": "Cómo se dibuja la línea del punto inicial al cursor mientras mantienes la tecla. Arrow: una flecha (desde 24 m). Band: una banda sobre el terreno. Off: sin línea.",
+		"cat_line_arrow": "Arrow",
+		"cat_line_zone": "Band",
+		"cat_line_off": "Off"
 	},
 	"fr": {
 		"cat_altitude": "Altitude",
 		"cat_height_difference": "Dénivelé",
 		"cat_distance": "Distance",
-		"cat_incline": "Inclinaison"
+		"cat_incline": "Inclinaison",
+		"cat_line_shape_name": "Forme de la ligne",
+		"cat_line_shape_tip": "Comment la ligne du point de départ au curseur est dessinée tant que la touche est enfoncée. Arrow : une flèche (à partir de 24 m). Band : une bande au sol. Off : pas de ligne.",
+		"cat_line_arrow": "Arrow",
+		"cat_line_zone": "Band",
+		"cat_line_off": "Off"
 	},
 	"it": {
 		"cat_altitude": "Altitudine",
 		"cat_height_difference": "Dislivello",
 		"cat_distance": "Distanza",
-		"cat_incline": "Pendenza"
+		"cat_incline": "Pendenza",
+		"cat_line_shape_name": "Forma della linea",
+		"cat_line_shape_tip": "Come viene disegnata la linea dal punto iniziale al cursore mentre tieni premuto il tasto. Arrow: una freccia (da 24 m). Band: una fascia sul terreno. Off: nessuna linea.",
+		"cat_line_arrow": "Arrow",
+		"cat_line_zone": "Band",
+		"cat_line_off": "Off"
 	},
 	"ko": {
 		"cat_altitude": "고도",
 		"cat_height_difference": "고도 차",
 		"cat_distance": "거리",
-		"cat_incline": "경사"
+		"cat_incline": "경사",
+		"cat_line_shape_name": "선 모양",
+		"cat_line_shape_tip": "키를 누르고 있는 동안 시작점에서 커서까지의 선을 그리는 방식. Arrow: 화살표 (24 m부터). Band: 지면의 띠. Off: 선 없음.",
+		"cat_line_arrow": "Arrow",
+		"cat_line_zone": "Band",
+		"cat_line_off": "Off"
 	},
 	"nl": {
 		"cat_altitude": "Hoogte",
 		"cat_height_difference": "Hoogteverschil",
 		"cat_distance": "Afstand",
-		"cat_incline": "Helling"
+		"cat_incline": "Helling",
+		"cat_line_shape_name": "Lijnvorm",
+		"cat_line_shape_tip": "Hoe de lijn van het startpunt naar de cursor wordt getekend zolang je de toets ingedrukt houdt. Arrow: een pijl (vanaf 24 m). Band: een band op de grond. Off: geen lijn.",
+		"cat_line_arrow": "Arrow",
+		"cat_line_zone": "Band",
+		"cat_line_off": "Off"
 	},
 	"pl": {
 		"cat_altitude": "Wysokość",
 		"cat_height_difference": "Różnica wysokości",
 		"cat_distance": "Odległość",
-		"cat_incline": "Pochyłość"
+		"cat_incline": "Pochyłość",
+		"cat_line_shape_name": "Kształt linii",
+		"cat_line_shape_tip": "Jak rysowana jest linia od punktu początkowego do kursora, gdy przytrzymujesz klawisz. Arrow: strzałka (od 24 m). Band: pas na ziemi. Off: bez linii.",
+		"cat_line_arrow": "Arrow",
+		"cat_line_zone": "Band",
+		"cat_line_off": "Off"
 	},
 	"pt_BR": {
 		"cat_altitude": "Altitude",
 		"cat_height_difference": "Desnível",
 		"cat_distance": "Distância",
-		"cat_incline": "Inclinação"
+		"cat_incline": "Inclinação",
+		"cat_line_shape_name": "Forma da linha",
+		"cat_line_shape_tip": "Como a linha do ponto inicial até o cursor é desenhada enquanto você segura a tecla. Arrow: uma seta (a partir de 24 m). Band: uma faixa no terreno. Off: sem linha.",
+		"cat_line_arrow": "Arrow",
+		"cat_line_zone": "Band",
+		"cat_line_off": "Off"
 	},
 	"ru": {
 		"cat_altitude": "Высота",
 		"cat_height_difference": "Перепад высот",
 		"cat_distance": "Расстояние",
-		"cat_incline": "Наклон"
+		"cat_incline": "Наклон",
+		"cat_line_shape_name": "Форма линии",
+		"cat_line_shape_tip": "Как рисуется линия от начальной точки до курсора, пока клавиша нажата. Arrow: стрелка (от 24 м). Band: полоса на земле. Off: без линии.",
+		"cat_line_arrow": "Arrow",
+		"cat_line_zone": "Band",
+		"cat_line_off": "Off"
 	},
 	"zh_CN": {
 		"cat_altitude": "海拔",
 		"cat_height_difference": "高差",
 		"cat_distance": "距离",
-		"cat_incline": "坡度"
+		"cat_incline": "坡度",
+		"cat_line_shape_name": "线条形状",
+		"cat_line_shape_tip": "按住按键时，从起点到光标的线条的绘制方式。Arrow：箭头（24 米起）。Band：地面上的色带。Off：不绘制线条。",
+		"cat_line_arrow": "Arrow",
+		"cat_line_zone": "Band",
+		"cat_line_off": "Off"
 	},
 	"zh_TW": {
 		"cat_altitude": "海拔",
 		"cat_height_difference": "高差",
 		"cat_distance": "距離",
-		"cat_incline": "坡度"
+		"cat_incline": "坡度",
+		"cat_line_shape_name": "線條形狀",
+		"cat_line_shape_tip": "按住按鍵時，從起點到游標的線條的繪製方式。Arrow：箭頭（24 公尺起）。Band：地面上的色帶。Off：不繪製線條。",
+		"cat_line_arrow": "Arrow",
+		"cat_line_zone": "Band",
+		"cat_line_off": "Off"
 	}
 }
