@@ -8,6 +8,8 @@ recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-10
+
 ### Added
 - With an entity window open (industry, town, station, vehicle, building,
   ...), holding the key measures from that object instead of the press
