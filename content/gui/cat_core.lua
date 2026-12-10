@@ -259,7 +259,7 @@ M.MOD_ID = "hummer_cursor_altitude_tooltip"
 -- `values`: defaultIndex 0 -> 1)
 M.LINE_SHAPE_KEY = "line_shape"
 M.LINE_SHAPES = { "arrow", "zone", "off" }
-M.DEFAULT_LINE_SHAPE = "arrow"
+M.DEFAULT_LINE_SHAPE = "zone"
 
 local function field(o, k)
 	if o == nil then return nil end

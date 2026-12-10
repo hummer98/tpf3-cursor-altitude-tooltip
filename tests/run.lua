@@ -1947,7 +1947,7 @@ end)
 -- the line shape setting (mod.json params)
 ------------------------------------------------------------------------
 
-test("lineShapeFrom: the ComboBox position, else the arrow and why", function()
+test("lineShapeFrom: the ComboBox position, else the default and why", function()
 	eq(core.lineShapeFrom({ line_shape = 1 }), "arrow")
 	eq(core.lineShapeFrom({ line_shape = 2 }), "zone")
 	eq(core.lineShapeFrom({ line_shape = 3 }), "off")
@@ -1955,16 +1955,16 @@ test("lineShapeFrom: the ComboBox position, else the arrow and why", function()
 	eq(problem, "")
 	for _, bad in ipairs({ 0, 4, 1.5, "2", true, 0 / 0 }) do
 		shape, problem = core.lineShapeFrom({ line_shape = bad })
-		eq(shape, "arrow", tostring(bad))
+		eq(shape, core.DEFAULT_LINE_SHAPE, tostring(bad))
 		assert(problem:find("line_shape=", 1, true), problem)
 	end
-	eq(core.lineShapeFrom(nil), "arrow")
-	eq(core.lineShapeFrom({}), "arrow")
-	eq(core.lineShapeFrom("junk"), "arrow")
+	eq(core.lineShapeFrom(nil), core.DEFAULT_LINE_SHAPE)
+	eq(core.lineShapeFrom({}), core.DEFAULT_LINE_SHAPE)
+	eq(core.lineShapeFrom("junk"), core.DEFAULT_LINE_SHAPE)
 	-- a userdata that throws on indexing
 	local u = newproxy(true)
 	getmetatable(u).__index = function() error("expired") end
-	eq(core.lineShapeFrom(u), "arrow")
+	eq(core.lineShapeFrom(u), core.DEFAULT_LINE_SHAPE)
 end)
 
 test("install reads the setting: each value, the source and no log", function()
@@ -1981,13 +1981,13 @@ test("install reads the setting: each value, the source and no log", function()
 	end
 end)
 
-test("install: no entry for the mod is the arrow without a log; junk and a throwing API log once", function()
+test("install: no entry for the mod is the default without a log; junk and a throwing API log once", function()
 	resetApi()
 	modParams = {}
 	local map, m = freshMap(), newMods()
 	local before = #logs
 	map.install(m.ug)
-	eq(map.LINE_MODE, "arrow"); eq(map.LINE_SOURCE, "default")
+	eq(map.LINE_MODE, core.DEFAULT_LINE_SHAPE); eq(map.LINE_SOURCE, "default")
 	eq(map.LINE_PROBLEM, "line_shape=nil")
 	eq(#logs, before)
 	resetApi()
@@ -1995,7 +1995,7 @@ test("install: no entry for the mod is the arrow without a log; junk and a throw
 	map, m = freshMap(), newMods()
 	before = #logs
 	map.install(m.ug)
-	eq(map.LINE_MODE, "arrow"); eq(map.LINE_SOURCE, "default")
+	eq(map.LINE_MODE, core.DEFAULT_LINE_SHAPE); eq(map.LINE_SOURCE, "default")
 	eq(#logs, before + 1)
 	assert(logs[#logs]:find("line_shape=9", 1, true), logs[#logs])
 	resetApi()
@@ -2003,7 +2003,7 @@ test("install: no entry for the mod is the arrow without a log; junk and a throw
 	map, m = freshMap(), newMods()
 	before = #logs
 	map.install(m.ug)
-	eq(map.LINE_MODE, "arrow"); eq(map.LINE_SOURCE, "default")
+	eq(map.LINE_MODE, core.DEFAULT_LINE_SHAPE); eq(map.LINE_SOURCE, "default")
 	assert(map.LINE_PROBLEM:find("not here", 1, true), map.LINE_PROBLEM)
 	eq(#logs, before + 1)
 	-- the next load reads it again
@@ -2253,7 +2253,7 @@ test("mod.json: the line shape setting, values in the order the code reads them"
 	local p = params[1]
 	eq(p.key, core.LINE_SHAPE_KEY)
 	eq(p.uiType, "ComboBox")
-	eq(p.defaultIndex, 0, "arrow by default")
+	eq(p.defaultIndex, 1, "band by default")
 	eq(#p.values, #core.LINE_SHAPES)
 	for i, shape in ipairs(core.LINE_SHAPES) do eq(p.values[i], "cat_line_" .. shape) end
 	eq(core.LINE_SHAPES[p.defaultIndex + 1], core.DEFAULT_LINE_SHAPE)

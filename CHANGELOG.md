@@ -18,7 +18,7 @@ recorded here. The format follows
   station, vehicle, line, maintenance building, warehouse, person, animal,
   town building and other buildings), with the line. The arrow is drawn
   together with the window's own cargo flows and catchment area.
-- Mod setting "Line shape": Arrow (default), Band (a band on the ground)
+- Mod setting "Line shape": Band (default, a band on the ground), Arrow
   or Off (tooltip text only).
 - As before, nothing of this mod shows while a build tool, the build menu
   or a layer is open, so construction tooltips of the game and of other
