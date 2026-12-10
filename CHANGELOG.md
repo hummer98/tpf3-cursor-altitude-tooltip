@@ -16,7 +16,7 @@ recorded here. The format follows
   a place on the map (line) measure from the press point as before.
 - The tooltip also works while an entity window is open (industry, town,
   station, vehicle, line, maintenance building, warehouse, person, animal,
-  town building and other buildings), with the line. The arrow is drawn
+  town building and other buildings), with the line. The line is drawn
   together with the window's own cargo flows and catchment area.
 - Mod setting "Line shape": Band (default, a band on the ground), Arrow
   or Off (tooltip text only).
