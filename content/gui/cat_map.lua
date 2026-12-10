@@ -924,7 +924,8 @@ end
 -- The line's shape from the mod settings (mod.json params), read at each
 -- load: what the settings screen gave for this game. The mod itself writes
 -- nothing into the save, so it stays cosmetic (no save data, no load order
--- trouble): that is why there is no in-game switch. Unreadable: the arrow.
+-- trouble): that is why there is no in-game switch. Unreadable: the default
+-- (core.DEFAULT_LINE_SHAPE, the band).
 -- Read in the react state, where A08's e2e read getModParams (source
 -- params, build 40456); an older note says it was not there (KB script.md,
 -- 2026-11-18), so the report's source tells which (docs/e2e.md).
@@ -941,8 +942,8 @@ function map.readLineShape()
 	local shape, problem = core.lineShapeFrom(mine)
 	map.LINE_MODE, map.LINE_PROBLEM = shape, problem
 	map.LINE_SOURCE = problem == "" and "params" or "default"
-	-- nil: the game gave no settings for this mod (not a fault, no line)
-	if problem ~= "" and mine ~= nil then reportOnce("paramsBad", "mod setting not usable, arrow: " .. problem) end
+	-- nil: the game gave no settings for this mod (not a fault: the default shape, no log line)
+	if problem ~= "" and mine ~= nil then reportOnce("paramsBad", "mod setting not usable, default: " .. problem) end
 end
 
 -- the wrap last installed: install runs again on every game load, and this
