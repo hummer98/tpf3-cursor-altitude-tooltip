@@ -405,12 +405,13 @@ local function newMods()
 	local tooltips = {
 		DefaultEntityToolTip = function(param) return { kind = "Default", param = param } end,
 	}
-	local engine_react_util = {
-		useStepState = function(getter)
-			local v = getter()
-			return { old = function() return v end }
-		end,
-	}
+	-- values: what each step getter gave (a changed value is a re-render)
+	local engine_react_util = { values = {} }
+	engine_react_util.useStepState = function(getter)
+		local v = getter()
+		engine_react_util.values[#engine_react_util.values + 1] = v == nil and "nil" or v
+		return { old = function() return v end }
+	end
 	local baseTooltips = function(ref) return { kind = "BaseTooltip", ref = ref } end
 	local sru = {
 		makeDefaultSelectorTooltips = baseTooltips,
@@ -1888,6 +1889,58 @@ test("arrow: mission zones untouched", function()
 	local got = openWindow(m, stationAction(m), "StationGroupWindowContent/a")
 	holdInWindow(got)
 	eq(#zoneCalls, 0)
+end)
+
+test("windows: a line under 24 m leaves the window's layer config alone", function()
+	resetApi()
+	local map, m = freshMap(), newMods()
+	map.install(m.ug)
+	local cfg = { kind = "LayerConfig", cargoFlowRenderableConfig = { flowData = { { name = "cargo" } } } }
+	local got = openWindow(m, layerAction(m, cfg), "IndustryWindowContent/a")
+	local c = clockAt(100)
+	held, pos = true, { x = 0, y = 0, z = 0 }
+	renderWindow(got)
+	c.t = 100.5
+	pos = { x = 10, y = 0, z = 0 }
+	local out, _, node = renderWindow(got)
+	assert(out.children[1].text:find("距離: 10 m", 1, true), "the text still measures")
+	eq(#layerNodes(node), 1)
+	eq(layerNodes(node)[1].config, cfg, "not joined: no arrow this short")
+	eq(map.arrowWhere, nil)
+	-- the window sample's step value (the tooltip text has its own, a string)
+	local function lastKey()
+		local values = m.engine_react_util.values
+		for i = #values, 1, -1 do
+			if type(values[i]) ~= "string" or values[i] == "nil" then return values[i] end
+		end
+	end
+	eq(lastKey(), "nil", "a short line does not change the step value (no window re-render)")
+	pos = { x = 200, y = 0, z = 0 }
+	renderWindow(got)
+	eq(type(lastKey()), "table", "from 24 m the key changes it")
+end)
+
+test("windows: a window that builds a new config each render gets the arrow joined into the new one", function()
+	resetApi()
+	local map, m = freshMap(), newMods()
+	map.install(m.ug)
+	local n = 0
+	local action = function()
+		n = n + 1
+		local cfg = { kind = "LayerConfig", cargoFlowRenderableConfig = { flowData = { { name = "cargo" .. n } } } }
+		return m.builtin.ActionDescriptor{ children = {
+			m.builtin.ActionTooltip{ recipe = m.tooltips.DefaultEntityToolTip, param = { entityRef = "VEH" } },
+			m.builtin.LayerConfig{ config = cfg },
+		} }
+	end
+	local got = openWindow(m, action, "VehicleWindowContent/a")
+	local _, _, node = holdInWindow(got)
+	local flows = layerNodes(node)[1].config.cargoFlowRenderableConfig.flowData
+	eq(#flows, 2); eq(flows[1].name, "cargo" .. n)
+	local _, _, node2 = renderWindow(got)
+	flows = layerNodes(node2)[1].config.cargoFlowRenderableConfig.flowData
+	eq(#flows, 2); eq(flows[1].name, "cargo" .. n, "joined into this render's config")
+	eq(map.arrowWhere, "window")
 end)
 
 ------------------------------------------------------------------------

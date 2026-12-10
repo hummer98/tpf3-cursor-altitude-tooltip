@@ -757,7 +757,10 @@ local function useWindowSample(mods, screen, w)
 			map.entity = actionEntity[w]
 			local key = map.stepLine()
 			stepZone(key)
-			if map.LINE_MODE ~= "arrow" then return nil end
+			-- a changed value re-renders the whole window (and re-joins its
+			-- layer config): only keys that draw an arrow change it, so a
+			-- short line (under ARROW_MIN_LENGTH) costs no window render
+			if map.LINE_MODE ~= "arrow" or not map.arrowLongEnough(key) then return nil end
 			return key
 		end):old()
 	end)
@@ -919,9 +922,12 @@ function map.installWindows(mods)
 end
 
 -- The line's shape from the mod settings (mod.json params), read at each
--- load: what the settings screen saved for this game. Nothing goes into the
--- save, so the mod stays cosmetic (no save data, no load order trouble):
--- that is why there is no in-game switch. Unreadable: the arrow.
+-- load: what the settings screen gave for this game. The mod itself writes
+-- nothing into the save, so it stays cosmetic (no save data, no load order
+-- trouble): that is why there is no in-game switch. Unreadable: the arrow.
+-- Read in the react state, where A08's e2e read getModParams (source
+-- params, build 40456); an older note says it was not there (KB script.md,
+-- 2026-11-18), so the report's source tells which (docs/e2e.md).
 function map.readLineShape()
 	local ok, mine = pcall(function()
 		local all = api.engine.config.getModParams()

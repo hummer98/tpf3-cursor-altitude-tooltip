@@ -41,8 +41,15 @@ the setting needs a reload.
 
 ## What to check in e2e
 
+0. **First: `source=params`.** The setting is read with
+   `api.engine.config.getModParams` in the react state. A08's e2e read it
+   there (build 40456), an older KB note says it was missing. If the report
+   says `source=default` with a `problem` naming the API, the setting does
+   not work and the read has to move to a GUI script (as A08's
+   `htlw_settings.script.lua`).
 1. **Each setting value**: launch with the setting at Arrow, Band and Off
-   (one load each); `mode` and `source=params` in the report match.
+   (one load each, `load … --param hummer_cursor_altitude_tooltip:line_shape=<1|2|3>`);
+   `mode` and `source=params` in the report match.
 2. **Industry window (cargo arrows)**: open an industry window that shows
    its cargo flows, hold with a cursor 200 m away. Expect `window=true`,
    `arrowIn=window`; in a frame the industry's own cargo arrows are still
@@ -59,6 +66,12 @@ the setting needs a reload.
    step clears it (`zone=none` after a report, no band in the frame).
 7. **Off**: no line in either view, `line=nil`, `zone=unknown`, text still
    shown.
+
+Also look at (not covered by the unit tests): the town window draws its
+own areas (not a catchment circle) and keeps them with the arrow; with the
+map view and a window both open in Band mode, the band does not flicker;
+after a load with Band, then a reload with Arrow, no band is left over
+(Arrow and Off never touch the zones).
 
 Not measured yet: whether `setZone` / `removeZone` behave as expected in
 game, and whether a window that builds its LayerConfig outside its action
