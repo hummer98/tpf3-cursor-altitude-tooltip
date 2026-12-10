@@ -11,5 +11,14 @@
 	"preRunScript": { "fileName": "" },
 	"runScript": { "fileName": "" },
 	"postRunScript": { "fileName": "" },
-	"params": null
+	"params": [
+		{
+			"key": "line_shape",
+			"name": "cat_line_shape_name",
+			"tooltip": "cat_line_shape_tip",
+			"uiType": "ComboBox",
+			"values": [ "cat_line_arrow", "cat_line_zone", "cat_line_off" ],
+			"defaultIndex": 1
+		}
+	]
 }

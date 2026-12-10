@@ -319,9 +319,22 @@ _ = function(k) if k == "cat_altitude" then return "標高" end return k end
 
 local held, hasPos, pos = false, true, { x = 0, y = 0, z = 50 }
 local heldIA, zoneCalls
+-- what api.engine.config.getModParams() gives (read at install): this
+-- mod's entry with the line shape as the 1-based ComboBox position
+local modParams
+local function setShape(index)
+	modParams = { hummer_cursor_altitude_tooltip = { line_shape = index } }
+end
+local function copyOf(src)
+	local t = {}
+	for k, v in pairs(src or {}) do t[k] = v end
+	return t
+end
 local function resetApi()
 	held, hasPos, pos, heldIA = false, true, { x = 0, y = 0, z = 50 }, nil
+	setShape(1)
 	api = {
+		engine = { config = { getModParams = function() return modParams end } },
 		gui = {
 			inputAction = {
 				modifierOnlyActionIsActive = function(ia) heldIA = ia; return held end,
@@ -337,7 +350,14 @@ local function resetApi()
 			Vec4f = { new = function(r, g, b, a) return { r, g, b, a } end },
 			Vec2f = { new = function(x, y) return { x = x, y = y } end },
 			LayerConfig = {
-				new = function() return { kind = "LayerConfig" } end,
+				-- new(src): the copy constructor (a shallow copy, as the fields
+				-- are replaced, never changed in place)
+				new = function(src)
+					local t = copyOf(src)
+					t.kind = "LayerConfig"
+					if src then t.copiedFrom = src end
+					return t
+				end,
 				CargoFlowRenderableConfig = {
 					new = function() return { kind = "CargoFlow" } end,
 					FlowData = { new = function() return { kind = "FlowData" } end },
@@ -385,12 +405,13 @@ local function newMods()
 	local tooltips = {
 		DefaultEntityToolTip = function(param) return { kind = "Default", param = param } end,
 	}
-	local engine_react_util = {
-		useStepState = function(getter)
-			local v = getter()
-			return { old = function() return v end }
-		end,
-	}
+	-- values: what each step getter gave (a changed value is a re-render)
+	local engine_react_util = { values = {} }
+	engine_react_util.useStepState = function(getter)
+		local v = getter()
+		engine_react_util.values[#engine_react_util.values + 1] = v == nil and "nil" or v
+		return { old = function() return v end }
+	end
 	local baseTooltips = function(ref) return { kind = "BaseTooltip", ref = ref } end
 	local sru = {
 		makeDefaultSelectorTooltips = baseTooltips,
@@ -948,8 +969,9 @@ end)
 test("LINE_MODE off: no line, text unchanged", function()
 	resetApi()
 	local map, m = freshMap(), newMods()
-	map.LINE_MODE = "off"
+	setShape(3)
 	map.install(m.ug)
+	eq(map.LINE_MODE, "off")
 	renderAt(m, true, { x = 0, y = 0, z = 0 })
 	local out, node = renderAt(m, true, { x = 40, y = 0, z = 0 })
 	eq(findChild(node, "LayerConfigNode"), nil)
@@ -960,8 +982,9 @@ end)
 test("LINE_MODE zone: band drawn, moved, removed on release, cleared after a load", function()
 	resetApi()
 	local map, m = freshMap(), newMods()
-	map.LINE_MODE = "zone"
+	setShape(2)
 	map.install(m.ug)
+	eq(map.LINE_MODE, "zone")
 	renderAt(m, false, { x = 0, y = 0, z = 0 })
 	eq(zoneCalls[1][1], "remove", "first render after a load clears a saved band")
 	eq(zoneCalls[1][2], map.ZONE_KEY)
@@ -993,8 +1016,9 @@ end)
 test("LINE_MODE zone: setZone throwing keeps the tooltip, logs once", function()
 	resetApi()
 	local map, m = freshMap(), newMods()
-	map.LINE_MODE = "zone"
+	setShape(2)
 	map.install(m.ug)
+	eq(map.LINE_MODE, "zone")
 	api.gui.mission.setZone = function() error("restricted") end
 	local before = #logs
 	renderAt(m, true, { x = 0, y = 0, z = 0 })
@@ -1021,7 +1045,7 @@ test("test event: holds the key at given points without a key or mouse", functio
 	local before = #logs
 	ev(map.TEST_EVENT, { report = true })
 	eq(#logs, before + 1)
-	assert(logs[#logs]:find("held=true origin=0.0,0.0,10.0 entity=nil entityPos=nil start=0.0,0.0,10.0 screen=map tooltip=true line=0,0,10,30,40,15 arrow=true", 1, true), logs[#logs])
+	assert(logs[#logs]:find('mode=arrow source=params problem="" held=true origin=0.0,0.0,10.0 entity=nil entityPos=nil start=0.0,0.0,10.0 screen=map window=false tooltip=true line=0,0,10,30,40,15 arrow=true arrowIn=own zone=unknown', 1, true), logs[#logs])
 	assert(logs[#logs]:find("勾配: +10%", 1, true), "text in the report")
 	ev(map.TEST_EVENT, { hold = false })
 	eq(map.testInput, nil)
@@ -1267,24 +1291,192 @@ test("windows: station, vehicle, line ... (selector tooltip) get ours too", func
 	end
 end)
 
-test("windows: no line of ours; the window's own LayerConfig is kept", function()
-	resetApi()
-	local map, m = freshMap(), newMods()
-	map.install(m.ug)
-	local own = m.builtin.LayerConfig{ config = "CATCHMENT" }
-	local got = openWindow(m, industryAction(m, nil, own), "IndustryWindowContent/a")
+-- a window that builds its LayerConfig node inside its action (as
+-- industry.tl, station_group.tl and selector_react_util.tl do), from a
+-- config it may have made earlier
+local function layerAction(m, cfg)
+	return function()
+		return m.builtin.ActionDescriptor{ children = {
+			m.builtin.ActionTooltip{ recipe = m.tooltips.DefaultEntityToolTip, param = { entityRef = "IND" } },
+			m.builtin.LayerConfig{ config = cfg },
+		} }
+	end
+end
+
+local function layerNodes(node)
+	local out = {}
+	for _, ch in ipairs(node.children or {}) do
+		if ch.kind == "LayerConfigNode" then out[#out + 1] = ch end
+	end
+	return out
+end
+
+-- held at the origin, then at the cursor 200 m away: the arrow is shown
+local function holdInWindow(got)
 	local c = clockAt(100)
 	held, pos = true, { x = 0, y = 0, z = 0 }
 	renderWindow(got)
 	c.t = 100.5
 	pos = { x = 200, y = 0, z = 0 }
-	local out, _, node = renderWindow(got)
+	return renderWindow(got)
+end
+
+test("windows: the arrow joins the window's LayerConfig, its flows and other fields kept", function()
+	resetApi()
+	local map, m = freshMap(), newMods()
+	map.install(m.ug)
+	local cargo = { kind = "FlowData", name = "cargo" }
+	local cfg = { kind = "LayerConfig", colorMap = "CATCHMENT",
+		cargoFlowRenderableConfig = { kind = "CargoFlow", flowData = { cargo } } }
+	local got = openWindow(m, layerAction(m, cfg), "IndustryWindowContent/a")
+	local out, _, node = holdInWindow(got)
 	assert(out.children[1].text:find("距離: 200 m", 1, true), "measures in the window")
-	local n = 0
-	for _, ch in ipairs(node.children) do
-		if ch.kind == "LayerConfigNode" then n = n + 1; eq(ch.config, "CATCHMENT") end
+	local nodes = layerNodes(node)
+	eq(#nodes, 1, "one layer config: the window's, joined")
+	local joined = nodes[1].config
+	assert(joined ~= cfg, "a copy, not the window's own config")
+	eq(joined.colorMap, "CATCHMENT", "the window's other fields kept")
+	local flows = joined.cargoFlowRenderableConfig.flowData
+	eq(#flows, 2)
+	eq(flows[1], cargo, "the window's cargo flow first")
+	eq(flows[2].kind, "FlowData")
+	eq(flows[2].from.x, 0); eq(flows[2].to.x, 200)
+	eq(#cfg.cargoFlowRenderableConfig.flowData, 1, "the window's config unchanged")
+	eq(map.arrowWhere, "window")
+	-- same window config, same key: the same joined config (no rebuild)
+	local _, _, node2 = renderWindow(got)
+	eq(layerNodes(node2)[1].config, joined)
+	-- released: the window's own config as it was
+	held = false
+	local _, _, node3 = renderWindow(got)
+	eq(#layerNodes(node3), 1)
+	eq(layerNodes(node3)[1].config, cfg)
+	eq(map.arrowWhere, nil)
+end)
+
+test("windows: joined into a config without flows (catchment only) and one with a userdata list", function()
+	resetApi()
+	local map, m = freshMap(), newMods()
+	map.install(m.ug)
+	local cfg = { kind = "LayerConfig", colorMap = "CATCHMENT" }
+	local got = openWindow(m, layerAction(m, cfg), "StationGroupWindowContent/a")
+	local _, _, node = holdInWindow(got)
+	local flows = layerNodes(node)[1].config.cargoFlowRenderableConfig.flowData
+	eq(#flows, 1, "our arrow alone")
+	eq(flows[1].to.x, 200)
+	-- the engine may hand the list as a userdata vector
+	resetApi()
+	map, m = freshMap(), newMods()
+	map.install(m.ug)
+	local items = { { kind = "FlowData", name = "a" }, { kind = "FlowData", name = "b" } }
+	local vec = newproxy(true)
+	getmetatable(vec).__len = function() return #items end
+	getmetatable(vec).__index = function(_, i) return items[i] end
+	cfg = { kind = "LayerConfig", cargoFlowRenderableConfig = { kind = "CargoFlow", flowData = vec } }
+	got = openWindow(m, layerAction(m, cfg), "IndustryWindowContent/a")
+	_, _, node = holdInWindow(got)
+	flows = layerNodes(node)[1].config.cargoFlowRenderableConfig.flowData
+	eq(#flows, 3)
+	eq(flows[1].name, "a"); eq(flows[2].name, "b"); eq(flows[3].to.x, 200)
+end)
+
+test("windows: LayerConfig with a nil config gets ours; a window without one gets an own child", function()
+	resetApi()
+	local map, m = freshMap(), newMods()
+	map.install(m.ug)
+	local got = openWindow(m, layerAction(m, nil), "TownWindowContent/a")
+	local _, _, node = holdInWindow(got)
+	local nodes = layerNodes(node)
+	eq(#nodes, 1)
+	eq(nodes[1].config.cargoFlowRenderableConfig.flowData[1].to.x, 200)
+	eq(map.arrowWhere, "own")
+	-- no LayerConfig in the window at all (station, vehicle ...)
+	resetApi()
+	map, m = freshMap(), newMods()
+	map.install(m.ug)
+	got = openWindow(m, stationAction(m), "VehicleWindowContent/a")
+	_, _, node = holdInWindow(got)
+	nodes = layerNodes(node)
+	eq(#nodes, 1, "one layer config of ours")
+	eq(nodes[1].config.cargoFlowRenderableConfig.flowData[1].to.x, 200)
+	eq(findChild(node, "ActionTooltip") ~= nil, true, "the window's children kept")
+	eq(map.arrowWhere, "own")
+end)
+
+test("windows: joining failing keeps the window's config, no second one, one log line", function()
+	resetApi()
+	local map, m = freshMap(), newMods()
+	map.install(m.ug)
+	local cfg = { kind = "LayerConfig", colorMap = "CATCHMENT" }
+	local baseNew = api.type.LayerConfig.new
+	api.type.LayerConfig.new = function(src)
+		if src ~= nil then error("no copy") end
+		return baseNew()
 	end
-	eq(n, 1, "only the window's layer config")
+	local got = openWindow(m, layerAction(m, cfg), "IndustryWindowContent/a")
+	local before = #logs
+	local out, _, node = holdInWindow(got)
+	assert(out.children[1].text:find("距離: 200 m", 1, true), "the text still measures")
+	local nodes = layerNodes(node)
+	eq(#nodes, 1, "only the window's")
+	eq(nodes[1].config, cfg)
+	eq(map.arrowWhere, nil)
+	pos = { x = 300, y = 0, z = 0 }
+	renderWindow(got)
+	local n = 0
+	for i = before + 1, #logs do if logs[i]:find("not joined", 1, true) then n = n + 1 end end
+	eq(n, 1, "logged once")
+end)
+
+test("windows: LayerConfig and ActionDescriptor put back after the render, also when it throws; (ref, params) untouched", function()
+	resetApi()
+	local map, m = freshMap(), newMods()
+	map.install(m.ug)
+	local baseLC, baseAD = m.builtin.LayerConfig, m.builtin.ActionDescriptor
+	local seen = {}
+	local action = function()
+		seen.lc = m.builtin.LayerConfig("REF", { config = "X" })
+		seen.ad = m.builtin.ActionDescriptor("REF", { children = {} })
+		return layerAction(m, { kind = "LayerConfig" })()
+	end
+	local got = openWindow(m, action, "IndustryWindowContent/a")
+	holdInWindow(got)
+	eq(m.builtin.LayerConfig, baseLC); eq(m.builtin.ActionDescriptor, baseAD)
+	-- the stub builtins take one table: called with (ref, params) they get "REF"
+	eq(seen.lc.config, nil, "(ref, params) LayerConfig passed through as is")
+	eq(seen.ad.children, nil, "(ref, params) ActionDescriptor passed through as is")
+	local boom = openWindow(m, function() error("window failed") end, "IndustryWindowContent/b")
+	local ok = pcall(boom.fn)
+	eq(ok, false)
+	eq(m.builtin.LayerConfig, baseLC); eq(m.builtin.ActionDescriptor, baseAD)
+end)
+
+test("windows: no swap when the key is up or the shape is not the arrow", function()
+	for _, shape in ipairs({ 1, 2, 3 }) do
+		resetApi()
+		setShape(shape)
+		local map, m = freshMap(), newMods()
+		map.install(m.ug)
+		local cfg = { kind = "LayerConfig" }
+		local baseLC = m.builtin.LayerConfig
+		local during
+		local action = function()
+			during = m.builtin.LayerConfig
+			return layerAction(m, cfg)()
+		end
+		local got = openWindow(m, action, "IndustryWindowContent/a")
+		held = false
+		renderWindow(got)
+		eq(during, baseLC, "key up: nothing swapped")
+		local _, _, node = holdInWindow(got)
+		if shape == 1 then
+			assert(during ~= baseLC, "arrow while held: swapped")
+		else
+			eq(during, baseLC, "shape " .. shape .. ": nothing swapped")
+			eq(layerNodes(node)[1].config, cfg)
+			eq(#layerNodes(node), 1)
+		end
+	end
 end)
 
 test("windows: builtin.ActionTooltip put back after the render, also when it throws", function()
@@ -1378,6 +1570,7 @@ local function engineStub(ents, height)
 		return { min = { x = x - 10, y = y - 10, z = z0 }, max = { x = x + 10, y = y + 10, z = z1 } }
 	end
 	api.engine = {
+		config = api.engine and api.engine.config,
 		entityExists = function(e) return ents[e] ~= nil end,
 		getComponent = function(e, ct)
 			local d = ents[e]
@@ -1471,7 +1664,9 @@ test("windows: with an entity window, held measures from the entity, not the pre
 	local before = #logs
 	m.react.events[map.TEST_EVENT](map.TEST_EVENT, { report = true })
 	eq(#logs, before + 1)
-	assert(logs[#logs]:find("held=true origin=30.0,40.0,15.0 entity=42 entityPos=0.0,0.0,10.0 start=0.0,0.0,10.0 screen=IndustryWindowContent tooltip=true", 1, true), logs[#logs])
+	assert(logs[#logs]:find("held=true origin=30.0,40.0,15.0 entity=42 entityPos=0.0,0.0,10.0 start=0.0,0.0,10.0 screen=IndustryWindowContent window=true tooltip=true", 1, true), logs[#logs])
+	-- the industry window here brings no layer config: an own one
+	assert(logs[#logs]:find("arrowIn=own", 1, true), logs[#logs])
 	-- released: everything goes
 	held = false
 	eq(renderWindow(got).children[1].kind, "Default")
@@ -1522,7 +1717,9 @@ test("windows: closed while held, the map view measures from the entity and draw
 	local got = openWindow(m, industryAction(m), "IndustryWindowContent/a", 42)
 	held, pos = true, { x = 90, y = 0, z = 0 }
 	local _, _, wnode = renderWindow(got)
-	eq(findChild(wnode, "LayerConfigNode"), nil, "no line inside the window")
+	pos = { x = 90, y = 30, z = 0 }
+	_, _, wnode = renderWindow(got)
+	assert(findChild(wnode, "LayerConfigNode"), "the line inside the window")
 	-- the window closes: the plain map view steps again
 	local out, node = renderAt(m, true, { x = 30, y = 40, z = 15 })
 	eq(map.entity, nil)
@@ -1614,6 +1811,207 @@ test("windows: the sample hook throwing keeps the window's tooltip, logs once", 
 	renderWindow(got)
 	eq(#logs, before + 1)
 	assert(logs[#logs]:find("window sample failed", 1, true), logs[#logs])
+end)
+
+test("windows, zone: the band from the window's step; key up, window close and map view unmount clear it", function()
+	resetApi()
+	setShape(2)
+	local map, m = freshMap(), newMods()
+	map.install(m.ug)
+	local cfg = { kind = "LayerConfig" }
+	local got = openWindow(m, layerAction(m, cfg), "IndustryWindowContent/a")
+	local _, _, node = holdInWindow(got)
+	local c = zoneCalls[#zoneCalls]
+	eq(c[1], "set", "band drawn in the window")
+	eq(c[3][3].x, 200)
+	eq(#layerNodes(node), 1); eq(layerNodes(node)[1].config, cfg, "no arrow in zone mode")
+	eq(map.zoneState(), "0,0,0,200,0,0")
+	-- key up: removed
+	held = false
+	renderWindow(got)
+	eq(zoneCalls[#zoneCalls][1], "remove")
+	eq(map.zoneState(), "none")
+	-- held again, then the window closes (its action unmounts)
+	local clock = clockAt(200)
+	held, pos = true, { x = 0, y = 0, z = 0 }
+	renderWindow(got)
+	clock.t = 200.5
+	pos = { x = 0, y = 100, z = 0 }
+	renderWindow(got)
+	eq(zoneCalls[#zoneCalls][1], "set")
+	for _, fn in ipairs(m.react.unmounts) do fn() end
+	eq(zoneCalls[#zoneCalls][1], "remove", "unmount removes it")
+	-- the map view unmounting (clears) while the window steps on: drawn again
+	clock.t = 201
+	renderWindow(got)
+	eq(zoneCalls[#zoneCalls][1], "set", "the window's next step draws it again")
+end)
+
+test("windows, zone: the band key in the report; cleared at the first step after a load", function()
+	resetApi()
+	setShape(2)
+	local map, m = freshMap(), newMods()
+	map.install(m.ug)
+	eq(map.zoneState(), "unknown")
+	local got = openWindow(m, industryAction(m), "IndustryWindowContent/a")
+	eq(zoneCalls[1] and zoneCalls[1][1], "remove", "the first step clears a saved band")
+	local _ = holdInWindow(got)
+	local before = #logs
+	m.react.events[map.TEST_EVENT](map.TEST_EVENT, { report = true })
+	eq(#logs, before + 1)
+	assert(logs[#logs]:find("mode=zone source=params", 1, true), logs[#logs])
+	assert(logs[#logs]:find("window=true", 1, true), logs[#logs])
+	assert(logs[#logs]:find("arrowIn=none zone=0,0,0,200,0,0", 1, true), logs[#logs])
+end)
+
+test("off: no band and no arrow, in the map view and in windows; zones untouched", function()
+	resetApi()
+	setShape(3)
+	local map, m = freshMap(), newMods()
+	map.install(m.ug)
+	local got = openWindow(m, stationAction(m), "StationGroupWindowContent/a")
+	local out, _, node = holdInWindow(got)
+	assert(out.children[1].text:find("距離: 200 m", 1, true), "the text still measures")
+	eq(#layerNodes(node), 0)
+	renderAt(m, true, { x = 0, y = 0, z = 0 })
+	local _, mnode = renderAt(m, true, { x = 0, y = 300, z = 0 })
+	eq(findChild(mnode, "LayerConfigNode"), nil)
+	eq(#zoneCalls, 0)
+	eq(#m.react.unmounts, 0, "no unmount hook outside zone")
+end)
+
+test("arrow: mission zones untouched", function()
+	resetApi()
+	local map, m = freshMap(), newMods()
+	map.install(m.ug)
+	renderAt(m, true, { x = 0, y = 0, z = 0 })
+	renderAt(m, true, { x = 0, y = 300, z = 0 })
+	local got = openWindow(m, stationAction(m), "StationGroupWindowContent/a")
+	holdInWindow(got)
+	eq(#zoneCalls, 0)
+end)
+
+test("windows: a line under 24 m leaves the window's layer config alone", function()
+	resetApi()
+	local map, m = freshMap(), newMods()
+	map.install(m.ug)
+	local cfg = { kind = "LayerConfig", cargoFlowRenderableConfig = { flowData = { { name = "cargo" } } } }
+	local got = openWindow(m, layerAction(m, cfg), "IndustryWindowContent/a")
+	local c = clockAt(100)
+	held, pos = true, { x = 0, y = 0, z = 0 }
+	renderWindow(got)
+	c.t = 100.5
+	pos = { x = 10, y = 0, z = 0 }
+	local out, _, node = renderWindow(got)
+	assert(out.children[1].text:find("距離: 10 m", 1, true), "the text still measures")
+	eq(#layerNodes(node), 1)
+	eq(layerNodes(node)[1].config, cfg, "not joined: no arrow this short")
+	eq(map.arrowWhere, nil)
+	-- the window sample's step value (the tooltip text has its own, a string)
+	local function lastKey()
+		local values = m.engine_react_util.values
+		for i = #values, 1, -1 do
+			if type(values[i]) ~= "string" or values[i] == "nil" then return values[i] end
+		end
+	end
+	eq(lastKey(), "nil", "a short line does not change the step value (no window re-render)")
+	pos = { x = 200, y = 0, z = 0 }
+	renderWindow(got)
+	eq(type(lastKey()), "table", "from 24 m the key changes it")
+end)
+
+test("windows: a window that builds a new config each render gets the arrow joined into the new one", function()
+	resetApi()
+	local map, m = freshMap(), newMods()
+	map.install(m.ug)
+	local n = 0
+	local action = function()
+		n = n + 1
+		local cfg = { kind = "LayerConfig", cargoFlowRenderableConfig = { flowData = { { name = "cargo" .. n } } } }
+		return m.builtin.ActionDescriptor{ children = {
+			m.builtin.ActionTooltip{ recipe = m.tooltips.DefaultEntityToolTip, param = { entityRef = "VEH" } },
+			m.builtin.LayerConfig{ config = cfg },
+		} }
+	end
+	local got = openWindow(m, action, "VehicleWindowContent/a")
+	local _, _, node = holdInWindow(got)
+	local flows = layerNodes(node)[1].config.cargoFlowRenderableConfig.flowData
+	eq(#flows, 2); eq(flows[1].name, "cargo" .. n)
+	local _, _, node2 = renderWindow(got)
+	flows = layerNodes(node2)[1].config.cargoFlowRenderableConfig.flowData
+	eq(#flows, 2); eq(flows[1].name, "cargo" .. n, "joined into this render's config")
+	eq(map.arrowWhere, "window")
+end)
+
+------------------------------------------------------------------------
+-- the line shape setting (mod.json params)
+------------------------------------------------------------------------
+
+test("lineShapeFrom: the ComboBox position, else the default and why", function()
+	eq(core.lineShapeFrom({ line_shape = 1 }), "arrow")
+	eq(core.lineShapeFrom({ line_shape = 2 }), "zone")
+	eq(core.lineShapeFrom({ line_shape = 3 }), "off")
+	local shape, problem = core.lineShapeFrom({ line_shape = 2 })
+	eq(problem, "")
+	for _, bad in ipairs({ 0, 4, 1.5, "2", true, 0 / 0 }) do
+		shape, problem = core.lineShapeFrom({ line_shape = bad })
+		eq(shape, core.DEFAULT_LINE_SHAPE, tostring(bad))
+		assert(problem:find("line_shape=", 1, true), problem)
+	end
+	eq(core.lineShapeFrom(nil), core.DEFAULT_LINE_SHAPE)
+	eq(core.lineShapeFrom({}), core.DEFAULT_LINE_SHAPE)
+	eq(core.lineShapeFrom("junk"), core.DEFAULT_LINE_SHAPE)
+	-- a userdata that throws on indexing
+	local u = newproxy(true)
+	getmetatable(u).__index = function() error("expired") end
+	eq(core.lineShapeFrom(u), core.DEFAULT_LINE_SHAPE)
+end)
+
+test("install reads the setting: each value, the source and no log", function()
+	for i, want in ipairs({ "arrow", "zone", "off" }) do
+		resetApi()
+		setShape(i)
+		local map, m = freshMap(), newMods()
+		local before = #logs
+		map.install(m.ug)
+		eq(map.LINE_MODE, want)
+		eq(map.LINE_SOURCE, "params")
+		eq(map.LINE_PROBLEM, "")
+		eq(#logs, before, "no log")
+	end
+end)
+
+test("install: no entry for the mod is the default without a log; junk and a throwing API log once", function()
+	resetApi()
+	modParams = {}
+	local map, m = freshMap(), newMods()
+	local before = #logs
+	map.install(m.ug)
+	eq(map.LINE_MODE, core.DEFAULT_LINE_SHAPE); eq(map.LINE_SOURCE, "default")
+	eq(map.LINE_PROBLEM, "line_shape=nil")
+	eq(#logs, before)
+	resetApi()
+	setShape(9)
+	map, m = freshMap(), newMods()
+	before = #logs
+	map.install(m.ug)
+	eq(map.LINE_MODE, core.DEFAULT_LINE_SHAPE); eq(map.LINE_SOURCE, "default")
+	eq(#logs, before + 1)
+	assert(logs[#logs]:find("line_shape=9", 1, true), logs[#logs])
+	resetApi()
+	api.engine.config.getModParams = function() error("not here") end
+	map, m = freshMap(), newMods()
+	before = #logs
+	map.install(m.ug)
+	eq(map.LINE_MODE, core.DEFAULT_LINE_SHAPE); eq(map.LINE_SOURCE, "default")
+	assert(map.LINE_PROBLEM:find("not here", 1, true), map.LINE_PROBLEM)
+	eq(#logs, before + 1)
+	-- the next load reads it again
+	resetApi()
+	setShape(2)
+	local m2 = newMods()
+	map.install(m2.ug)
+	eq(map.LINE_MODE, "zone"); eq(map.LINE_SOURCE, "params")
 end)
 
 ------------------------------------------------------------------------
@@ -1845,17 +2243,41 @@ test("modinfo description: every language, each naming the official key", functi
 	assert(ja:find("[\128-\255]"), "summary's second half is Japanese")
 end)
 
--- strings.json: only the tooltip labels, in every game language
+-- strings.json: the tooltip labels and the setting's texts (mod.json
+-- params: name, tooltip, values), in every game language
 -- (base/strings/<lang>); the game reads no other key from it
 local LABEL_KEYS = { "cat_altitude", "cat_height_difference", "cat_distance", "cat_incline" }
-test("strings.json: the labels in every game language, nothing else", function()
+test("mod.json: the line shape setting, values in the order the code reads them", function()
+	local params = readJson("mod.json").params
+	eq(#params, 1)
+	local p = params[1]
+	eq(p.key, core.LINE_SHAPE_KEY)
+	eq(p.uiType, "ComboBox")
+	eq(p.defaultIndex, 1, "band by default")
+	eq(#p.values, #core.LINE_SHAPES)
+	for i, shape in ipairs(core.LINE_SHAPES) do eq(p.values[i], "cat_line_" .. shape) end
+	eq(core.LINE_SHAPES[p.defaultIndex + 1], core.DEFAULT_LINE_SHAPE)
+	eq(readJson("mod.json").modId, core.MOD_ID)
+	eq(readJson("mod.json").cosmetic, true, "no save data: still cosmetic")
+end)
+
+test("strings.json: the labels and the setting's texts in every game language, nothing else", function()
 	local langs = readJson("strings.json")
+	local p = readJson("mod.json").params[1]
+	local keys = {}
+	for _, k in ipairs(LABEL_KEYS) do keys[#keys + 1] = k end
+	keys[#keys + 1] = p.name
+	keys[#keys + 1] = p.tooltip
+	for _, v in ipairs(p.values) do keys[#keys + 1] = v end
 	local known, wanted = {}, {}
-	for _, k in ipairs(LABEL_KEYS) do wanted[k] = true end
+	for _, k in ipairs(keys) do wanted[k] = true end
 	for _, lang in ipairs(GAME_LANGS) do
 		known[lang] = true
 		local t = assert(langs[lang], "missing language " .. lang)
-		for _, k in ipairs(LABEL_KEYS) do
+		-- the choices are short ASCII codes, the same in every language
+		for _, v in ipairs(p.values) do eq(t[v], langs.en[v], lang .. " " .. v) end
+		assert(not t[p.tooltip]:find("足す", 1, true) and not t[p.tooltip]:find("置く", 1, true), lang)
+		for _, k in ipairs(keys) do
 			assert(type(t[k]) == "string" and t[k] ~= "", lang .. " lacks " .. k)
 		end
 		for k in pairs(t) do assert(wanted[k], lang .. " unused key " .. k) end

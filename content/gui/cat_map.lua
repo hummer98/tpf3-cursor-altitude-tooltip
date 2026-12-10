@@ -37,8 +37,11 @@
 -- on the tool stack (view_manager.tl setDefaultSelectorAction), and the
 -- engine takes the layer config of the top entry only (builtin.lua
 -- ToolStackEntryWrap), so the arrow goes with the view: a tool or a layer on
--- top hides it, and nothing of it is in the save. The ground band
--- (api.gui.mission.setZone) is the fallback, one line away (LINE_MODE).
+-- top hides it, and nothing of it is in the save. With an entity window
+-- active its action is the top entry instead, so there the arrow joins the
+-- window's own layer config (see "entity windows" below). The ground band
+-- (api.gui.mission.setZone) and no line are the other shapes, chosen in the
+-- mod's settings (LINE_MODE, read at install).
 local core = require "hummer_cursor_altitude_tooltip::/gui/cat_core.lua"
 
 local map = {}
@@ -47,9 +50,13 @@ map.TEXT_CLASS = "font-scale-tooltip, default-tooltip-configuration"
 
 -- How the line is drawn: "arrow" (cargo flow arrow, gone with the view),
 -- "zone" (a band on the ground; it is drawn into the game's mission zones,
--- so it is removed on release, on unmount and at the first render after a
--- load, or a save made meanwhile would keep it) or "off".
-map.LINE_MODE = "arrow"
+-- so it is removed on release, on unmount and at the first step after a
+-- load, or a save made meanwhile would keep it) or "off". Set by install
+-- from the mod's setting (readLineShape); "params" or "default" in
+-- LINE_SOURCE, and why the default was taken in LINE_PROBLEM.
+map.LINE_MODE = core.DEFAULT_LINE_SHAPE
+map.LINE_SOURCE = "default"
+map.LINE_PROBLEM = "not read yet"
 -- end points move in steps of this many metres: each step rebuilds the map
 -- view's action, so a finer grid costs more frames for no visible gain
 map.LINE_GRID = 1.0
@@ -270,10 +277,20 @@ function map.stepText()
 		core.label(_, "cat_altitude", "Altitude"), altitudeFormatter(), imperial, extra)
 end
 
--- the line's snapped end points for this step, or nil (no line)
+-- the band for this step's key. Run from the step getters, not only at
+-- render: when one view unmounts (and clears the band) and another mounts,
+-- the next step draws it again. Outside "zone" the mission zones are not
+-- touched at all (removing a key never set is not measured in game).
+local function stepZone(key)
+	if map.LINE_MODE == "zone" then map.drawZone(key) end
+end
+
+-- the line's snapped end points for this step, or nil (no line). Samples
+-- also with no line, so a window's action follows the key in every shape
+-- (a second sample in the same step changes nothing).
 function map.stepLine()
-	if map.LINE_MODE ~= "arrow" and map.LINE_MODE ~= "zone" then return nil end
 	local held, has, pos, origin = map.sample()
+	if map.LINE_MODE ~= "arrow" and map.LINE_MODE ~= "zone" then return nil end
 	if not held or not has then return nil end
 	return core.lineKey(origin, pos, map.LINE_GRID)
 end
@@ -298,9 +315,19 @@ local function arrowColors()
 	return { vec4(map.ARROW_FALLBACK_COLOR) }
 end
 
--- The LayerConfig for one line key. Built only when the key changes (the
--- action renders for other reasons too) and kept for the next render.
+-- The arrow for one line key: its FlowData, and the map view's LayerConfig
+-- holding it. Built only when the key changes (the action renders for other
+-- reasons too) and kept for the next render.
+local lastFlow = { key = nil, flow = nil }
 local lastArrow = { key = nil, config = nil }
+-- a window's layer config with our flow joined (mergeArrow): the same
+-- window config and key give the same result
+local lastMerge = { src = nil, key = nil, config = nil }
+
+-- where the arrow of the last render went: "own" (a LayerConfig of ours: the
+-- plain map view, or a window that brings none), "window" (joined into the
+-- window's LayerConfig), nil (no arrow). For the test report only.
+map.arrowWhere = nil
 
 local function sameKey(a, b)
 	if a == nil or b == nil then return a == b end
@@ -317,21 +344,38 @@ function map.arrowLongEnough(key)
 	return len == len and len >= map.ARROW_MIN_LENGTH
 end
 
-function map.makeArrowConfig(key)
+function map.makeArrowFlow(key)
 	if not map.arrowLongEnough(key) then return nil end
-	if sameKey(key, lastArrow.key) then return lastArrow.config end
-	local ok, cfg = pcall(function()
+	if sameKey(key, lastFlow.key) then return lastFlow.flow end
+	local ok, flow = pcall(function()
 		local T = api.type
-		local flow = T.LayerConfig.CargoFlowRenderableConfig.FlowData.new()
-		flow.from = T.Vec3f.new(key[1], key[2], key[3] + map.ARROW_LIFT)
-		flow.to = T.Vec3f.new(key[4], key[5], key[6] + map.ARROW_LIFT)
-		flow.speed = map.ARROW_SPEED
-		flow.arrowColors = arrowColors()
-		flow.cargoIconAlpha = map.ARROW_ICON_ALPHA
+		local f = T.LayerConfig.CargoFlowRenderableConfig.FlowData.new()
+		f.from = T.Vec3f.new(key[1], key[2], key[3] + map.ARROW_LIFT)
+		f.to = T.Vec3f.new(key[4], key[5], key[6] + map.ARROW_LIFT)
+		f.speed = map.ARROW_SPEED
+		f.arrowColors = arrowColors()
+		f.cargoIconAlpha = map.ARROW_ICON_ALPHA
 		-- no cargo type: the engine runs its icon pass (the one that asserts
 		-- on a short path) once per cargo type and skips it for none; the
 		-- icon was invisible anyway (1.1.0 named the passenger type)
-		flow.cargoTypes = {}
+		f.cargoTypes = {}
+		return f
+	end)
+	if not ok then
+		reportOnce("arrowErr", "arrow layer config failed: " .. tostring(flow))
+		flow = nil
+	end
+	lastFlow.key, lastFlow.flow = key, flow
+	return flow
+end
+
+-- the map view's LayerConfig: our arrow alone
+function map.makeArrowConfig(key)
+	local flow = map.makeArrowFlow(key)
+	if not flow then return nil end
+	if sameKey(key, lastArrow.key) and lastArrow.config then return lastArrow.config end
+	local ok, cfg = pcall(function()
+		local T = api.type
 		local flows = T.LayerConfig.CargoFlowRenderableConfig.new()
 		flows.flowData = { flow }
 		local layer = T.LayerConfig.new()
@@ -343,6 +387,52 @@ function map.makeArrowConfig(key)
 		cfg = nil
 	end
 	lastArrow.key, lastArrow.config = key, cfg
+	return cfg
+end
+
+-- the flows already in a layer config, as a Lua list (the engine may hand
+-- a list or a userdata vector; nil, unreadable: none)
+local function flowsOf(src)
+	local list = src.cargoFlowRenderableConfig
+	list = list and list.flowData
+	local out = {}
+	if type(list) == "table" then
+		for _, f in ipairs(list) do out[#out + 1] = f end
+	elseif type(list) == "userdata" then
+		for i = 1, #list do out[#out + 1] = list[i] end
+	end
+	return out
+end
+
+-- A window's LayerConfig with our arrow as one more flow, or nil. The
+-- engine takes one layer config per action (the base never gives an action
+-- two: construction_react_util.tl mergeLayerConfig picks one), so a second
+-- LayerConfig of ours would compete with the window's catchment area and
+-- cargo flows; joining keeps them. A copy (the LayerConfig copy
+-- constructor, type.d.tl), not the window's own: the window builds its
+-- config once and renders its action again many times, and changing it in
+-- place would pile our flows up in it.
+function map.mergeArrow(src, key)
+	local flow = map.makeArrowFlow(key)
+	if not flow or src == nil then return nil end
+	if lastMerge.src == src and sameKey(key, lastMerge.key) and lastMerge.config then
+		return lastMerge.config
+	end
+	local ok, cfg = pcall(function()
+		local T = api.type
+		local copy = T.LayerConfig.new(src)
+		local list = flowsOf(src)
+		list[#list + 1] = flow
+		local flows = T.LayerConfig.CargoFlowRenderableConfig.new()
+		flows.flowData = list
+		copy.cargoFlowRenderableConfig = flows
+		return copy
+	end)
+	if not ok then
+		reportOnce("mergeErr", "arrow not joined to the window's layer config: " .. tostring(cfg))
+		cfg = nil
+	end
+	lastMerge.src, lastMerge.key, lastMerge.config = src, key, cfg
 	return cfg
 end
 
@@ -365,6 +455,14 @@ function map.ribbon(key, width)
 		{ ax + nx, ay + ny }, { bx + nx, by + ny },
 		{ bx - nx, by - ny }, { ax - nx, ay - ny },
 	}
+end
+
+-- the band for the test report: "none", "unknown" (not cleared since the
+-- load) or its key
+function map.zoneState()
+	if zoneDrawn == false then return "none" end
+	if zoneDrawn == "unknown" then return "unknown" end
+	return table.concat(zoneDrawn, ",")
 end
 
 function map.drawZone(key)
@@ -412,9 +510,14 @@ end
 -- cursor on that terrain point (cursor left out: the real mouse);
 -- { hold = false } or {}: back to the real key and mouse;
 -- { report = true } (with or without the above): one log line of the state:
---   origin = the press point, entity = the selected entity and entityPos its
---   position now, start = the point measured from (the entity's last seen
---   position this press, else the press point).
+--   mode/source/problem = the line shape, where it came from ("params" or
+--   "default") and why the default was taken; origin = the press point,
+--   entity = the selected entity and entityPos its position now, start = the
+--   point measured from (the entity's last seen position this press, else
+--   the press point); screen = the view that sampled last and window =
+--   whether that is an entity window; arrowIn = where the last render's
+--   arrow went ("own", "window": joined into the window's layer config,
+--   "none"); zone = the band drawn now (docs/e2e.md).
 function map.onTestEvent(param)
 	if type(param) ~= "table" then param = {} end
 	if param.hold == true then
@@ -425,12 +528,17 @@ function map.onTestEvent(param)
 	if param.report == true then
 		local key = map.stepLine()
 		local _h, _has, _pos, start = map.sample()
-		pcall(debugPrint, string.format("[CAT] test: mode=%s held=%s origin=%s entity=%s entityPos=%s start=%s screen=%s tooltip=%s line=%s arrow=%s text=%s",
-			tostring(map.LINE_MODE), tostring(map.tracker.held), fmtPos(map.tracker.origin),
+		local arrowBuilt = (lastArrow.config ~= nil and sameKey(key, lastArrow.key))
+			or (lastMerge.config ~= nil and sameKey(key, lastMerge.key))
+		pcall(debugPrint, string.format("[CAT] test: mode=%s source=%s problem=%q held=%s origin=%s entity=%s entityPos=%s start=%s screen=%s window=%s tooltip=%s line=%s arrow=%s arrowIn=%s zone=%s text=%s",
+			tostring(map.LINE_MODE), tostring(map.LINE_SOURCE), tostring(map.LINE_PROBLEM),
+			tostring(map.tracker.held), fmtPos(map.tracker.origin),
 			tostring(map.entity), fmtPos(map.entityPosition(map.entity)), fmtPos(start),
-			tostring(map.screen), tostring(map.screenTooltip),
+			tostring(map.screen), tostring(map.screen ~= nil and map.screen ~= "map"),
+			tostring(map.screenTooltip),
 			key and table.concat(key, ",") or "nil",
-			tostring(lastArrow.config ~= nil and sameKey(key, lastArrow.key)),
+			tostring(arrowBuilt), tostring(map.arrowWhere or "none"),
+			map.zoneState(),
 			string.format("%q", tostring(map.stepText()))))
 	end
 end
@@ -487,15 +595,21 @@ local function stepMapLine()
 	-- the plain map view is no entity's (also when it stands in for open
 	-- windows that bring no action of their own)
 	map.screen, map.screenTooltip, map.entity = "map", true, nil
-	return map.stepLine()
+	local key = map.stepLine()
+	stepZone(key)
+	-- only the arrow needs the view rendered again when the key moves
+	if map.LINE_MODE ~= "arrow" then return nil end
+	return key
 end
 
 local function useLine(mods)
 	local react = mods.react
 	local ok, key = pcall(function()
 		react.onEvent(map.TEST_EVENT, function(_name, param) map.onTestEvent(param) end)
+		-- a tool or window taking over while the key is down (a window that
+		-- draws the band draws it again on its next step). LINE_MODE is fixed
+		-- for the load, so the hooks keep their order.
 		if map.LINE_MODE == "zone" then
-			-- a tool or window taking over while the key is down
 			react.onUnmount(function() map.drawZone(nil) end)
 		end
 		return mods.engine_react_util.useStepState(stepMapLine):old()
@@ -524,9 +638,8 @@ function map.wrapCombinedFn(original, sru, mods)
 			local layer
 			if map.LINE_MODE == "arrow" and key then
 				layer = map.makeArrowConfig(key)
-			elseif map.LINE_MODE == "zone" then
-				map.drawZone(key)
 			end
+			map.arrowWhere = layer and "own" or nil
 			local baseAD = builtin.ActionDescriptor
 			if layer then
 				local added = false
@@ -589,9 +702,10 @@ end
 -- person, animal ... get it from selector_react_util.makeDefaultSelector
 -- Tooltips) gets our recipe, with the window's param (entity ref and its
 -- filter) passed on, so the window's usual tooltip shows when ours has no
--- text. Windows draw no line of ours: most bring their own LayerConfig
--- (catchment, cargo flows, ...) and the engine uses one, so the arrow would
--- replace what the window draws.
+-- text. The line shows in windows too: the band from the step (as in the
+-- map view), the arrow joined into the window's own LayerConfig (catchment,
+-- cargo flows, ...) as one more flow, or as a LayerConfig of ours where the
+-- window brings none (swapForArrow). Nothing the window draws is removed.
 
 -- original window action -> our wrap of it (where a window hands the
 -- setter the same function again, the same wrap keeps the view manager's
@@ -628,19 +742,91 @@ local function screenName(key2)
 end
 
 -- one sample per step while the window's action is mounted (follows the
--- selected entity, sees the key go up), never a re-render of the window's
--- action: the value is always nil
+-- selected entity, sees the key go up) and the band drawn from it. Returns
+-- the line key for the arrow, nil in the other shapes: the window's action
+-- renders again only when the arrow moves.
 local function useWindowSample(mods, screen, w)
-	local ok, err = pcall(function()
+	local ok, key = pcall(function()
 		mods.react.onEvent(map.TEST_EVENT, function(_name, param) map.onTestEvent(param) end)
-		mods.engine_react_util.useStepState(function()
+		-- the window closed (or a tool taking over) while the key is down
+		if map.LINE_MODE == "zone" then
+			mods.react.onUnmount(function() map.drawZone(nil) end)
+		end
+		return mods.engine_react_util.useStepState(function()
 			map.screen = screen
 			map.entity = actionEntity[w]
-			map.sample()
-			return nil
-		end)
+			local key = map.stepLine()
+			stepZone(key)
+			-- a changed value re-renders the whole window (and re-joins its
+			-- layer config): only keys that draw an arrow change it, so a
+			-- short line (under ARROW_MIN_LENGTH) costs no window render
+			if map.LINE_MODE ~= "arrow" or not map.arrowLongEnough(key) then return nil end
+			return key
+		end):old()
 	end)
-	if not ok then reportOnce("winSampleErr", "window sample failed: " .. tostring(err)) end
+	if not ok then
+		reportOnce("winSampleErr", "window sample failed: " .. tostring(key))
+		return nil
+	end
+	return key
+end
+
+-- The swaps for one render of a window's action with the arrow shown:
+-- builtin.LayerConfig gets our flow joined into the window's config
+-- (mergeArrow); builtin.ActionDescriptor gets our own LayerConfig as one
+-- more child when the window brought none. The windows call both inside
+-- the action function (industry.tl, station_group.tl, selector_react_util
+-- .tl ...), the descriptor last, as its children are built first. Only the
+-- one-table calls are touched: the builtins also take (ref, params), passed
+-- through as they are. Returns a function that puts both back.
+local function swapForArrow(builtin, key)
+	local baseLC, baseAD = builtin.LayerConfig, builtin.ActionDescriptor
+	-- true once the window brought a layer config: then no own one, also when
+	-- joining failed (two would compete; the window's is kept)
+	local sawLayer, added = false, false
+	builtin.LayerConfig = function(p, ...)
+		if sawLayer or select("#", ...) > 0 or type(p) ~= "table" then
+			return baseLC(p, ...)
+		end
+		sawLayer = true
+		local cfg
+		if p.config == nil then
+			cfg = map.makeArrowConfig(key)
+			map.arrowWhere = cfg and "own" or nil
+		else
+			cfg = map.mergeArrow(p.config, key)
+			map.arrowWhere = cfg and "window" or nil
+		end
+		if not cfg then return baseLC(p) end
+		local q = {}
+		for k, v in pairs(p) do q[k] = v end
+		q.config = cfg
+		return baseLC(q)
+	end
+	builtin.ActionDescriptor = function(p, ...)
+		if added or sawLayer or select("#", ...) > 0 or type(p) ~= "table" then
+			return baseAD(p, ...)
+		end
+		added = true
+		local layer = map.makeArrowConfig(key)
+		if not layer then return baseAD(p) end
+		local okL, node = pcall(baseLC, { config = layer })
+		if not okL then
+			reportOnce("layerNodeErr", "LayerConfig node failed: " .. tostring(node))
+			return baseAD(p)
+		end
+		local q = {}
+		for k, v in pairs(p) do q[k] = v end
+		local children = {}
+		for i, c in ipairs(p.children or {}) do children[i] = c end
+		children[#children + 1] = node
+		q.children = children
+		map.arrowWhere = "own"
+		return baseAD(q)
+	end
+	return function()
+		builtin.LayerConfig, builtin.ActionDescriptor = baseLC, baseAD
+	end
 end
 
 function map.wrapWindowAction(fn, screen, mods)
@@ -651,7 +837,10 @@ function map.wrapWindowAction(fn, screen, mods)
 	local builtin = mods.builtin
 	local w
 	w = function(...)
-		useWindowSample(mods, screen, w)
+		local key = useWindowSample(mods, screen, w)
+		local restore
+		map.arrowWhere = nil
+		if map.LINE_MODE == "arrow" and key then restore = swapForArrow(builtin, key) end
 		local baseAT = builtin.ActionTooltip
 		local swapped = false
 		builtin.ActionTooltip = function(p, ...)
@@ -668,6 +857,7 @@ function map.wrapWindowAction(fn, screen, mods)
 		end
 		local ok, node = pcall(fn, ...)
 		builtin.ActionTooltip = baseAT
+		if restore then restore() end
 		if map.screen == screen then map.screenTooltip = swapped end
 		if not ok then error(node, 0) end
 		return node
@@ -731,6 +921,30 @@ function map.installWindows(mods)
 	if not ok then reportOnce("winInstallErr", "entity windows not wrapped: " .. tostring(err)) end
 end
 
+-- The line's shape from the mod settings (mod.json params), read at each
+-- load: what the settings screen gave for this game. The mod itself writes
+-- nothing into the save, so it stays cosmetic (no save data, no load order
+-- trouble): that is why there is no in-game switch. Unreadable: the arrow.
+-- Read in the react state, where A08's e2e read getModParams (source
+-- params, build 40456); an older note says it was not there (KB script.md,
+-- 2026-11-18), so the report's source tells which (docs/e2e.md).
+function map.readLineShape()
+	local ok, mine = pcall(function()
+		local all = api.engine.config.getModParams()
+		return all and all[core.MOD_ID]
+	end)
+	if not ok then
+		map.LINE_MODE, map.LINE_SOURCE, map.LINE_PROBLEM = core.DEFAULT_LINE_SHAPE, "default", tostring(mine)
+		reportOnce("paramsErr", "mod settings not read: " .. tostring(mine))
+		return
+	end
+	local shape, problem = core.lineShapeFrom(mine)
+	map.LINE_MODE, map.LINE_PROBLEM = shape, problem
+	map.LINE_SOURCE = problem == "" and "params" or "default"
+	-- nil: the game gave no settings for this mod (not a fault, no line)
+	if problem ~= "" and mine ~= nil then reportOnce("paramsBad", "mod setting not usable, arrow: " .. problem) end
+end
+
 -- the wrap last installed: install runs again on every game load, and this
 -- module may outlive a load while selector_react_util is loaded afresh, so
 -- "already done" is told by the function in place, not by a flag
@@ -757,6 +971,10 @@ function map.install(ug)
 	-- of the old load, so it goes too.
 	zoneDrawn = "unknown"
 	lastArrow.key, lastArrow.config = nil, nil
+	lastFlow.key, lastFlow.flow = nil, nil
+	lastMerge.src, lastMerge.key, lastMerge.config = nil, nil, nil
+	map.arrowWhere = nil
+	map.readLineShape()
 	map.testInput = nil
 	map.screen, map.screenTooltip, map.entity = nil, nil, nil
 	-- no origin carried over from the last game

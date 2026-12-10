@@ -248,4 +248,32 @@ function M.lineKey(origin, pos, grid)
 	return key
 end
 
+------------------------------------------------------------------------
+-- The mod setting (mod.json params)
+------------------------------------------------------------------------
+
+-- getModParams() is keyed by mod.json's modId
+M.MOD_ID = "hummer_cursor_altitude_tooltip"
+-- the ComboBox "line_shape": the line's shape, in the order of its values
+-- in mod.json (getModParams gives a ComboBox as the 1-based position in
+-- `values`: defaultIndex 0 -> 1)
+M.LINE_SHAPE_KEY = "line_shape"
+M.LINE_SHAPES = { "arrow", "zone", "off" }
+M.DEFAULT_LINE_SHAPE = "zone"
+
+local function field(o, k)
+	if o == nil then return nil end
+	local ok, v = pcall(function() return o[k] end)
+	if ok then return v end
+	return nil
+end
+
+-- The line shape from this mod's getModParams() entry (a table or an
+-- engine userdata), and "" or why the default was taken.
+function M.lineShapeFrom(mine)
+	local v = field(mine, M.LINE_SHAPE_KEY)
+	if isNumber(v) and v % 1 == 0 and M.LINE_SHAPES[v] then return M.LINE_SHAPES[v], "" end
+	return M.DEFAULT_LINE_SHAPE, M.LINE_SHAPE_KEY .. "=" .. tostring(v)
+end
+
 return M
