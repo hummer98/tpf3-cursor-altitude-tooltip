@@ -16,9 +16,10 @@ recorded here. The format follows
   a place on the map (line) measure from the press point as before.
 - The tooltip also works while an entity window is open (industry, town,
   station, vehicle, line, maintenance building, warehouse, person, animal,
-  town building and other buildings). There it shows as text only; the
-  line stays on the plain map view, so the window's own highlighting is
-  untouched.
+  town building and other buildings), with the line. The arrow is drawn
+  together with the window's own cargo flows and catchment area.
+- Mod setting "Line shape": Arrow (default), Band (a band on the ground)
+  or Off (tooltip text only).
 - As before, nothing of this mod shows while a build tool, the build menu
   or a layer is open, so construction tooltips of the game and of other
   mods stay as they are.

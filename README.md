@@ -36,8 +36,11 @@ you build it.
   keeps going from the object on the map view, with the line.
 - Also inside entity windows: industry, town, station, vehicle, line,
   maintenance building, warehouse, person, animal, town building and other
-  building windows. There the tooltip shows the text only; the window keeps its own
-  drawing (catchment area, cargo flows), so no line is drawn.
+  building windows, with the line. The window's own drawing (catchment
+  area, cargo flows) stays; the arrow is drawn together with it.
+- Line shape setting (mod settings, "Line shape"): **Arrow** (default, an
+  arrow from 24 m), **Band** (a band on the ground) or **Off** (no line,
+  the tooltip text only). It is read when a game is loaded.
 - Follows the game's unit setting (metres / feet).
 - Follows your key binding: whatever key you bind to "Surface Snapping" in
   the game's key bindings is the key that shows the altitude.
@@ -47,8 +50,8 @@ you build it.
 
 - Shows on the map view, with or without an entity window open (industry,
   town, station, vehicle, line, maintenance building, warehouse, person,
-  animal, town building and other building windows). The line is drawn on the map view
-  only; in windows the tooltip shows the text.
+  animal, town building and other building windows), with the line in
+  both.
 - Not shown while a build tool, the build menu or a layer is open
   (construction mode: there the key is the game's Surface Snapping, and
   other mods show their own tooltips).
@@ -147,14 +150,15 @@ upload would then create a second mod.io page. Tool tests: `python3 -m unittest 
 - マウスカーソル下の地形の標高を小数1桁で表示します。
 - キーを押している間、押し始めた地点からの高度差（符号つき）・水平の距離・勾配（整数の %）を表示し、2 点の間に線を引きます。押し始めた地点から 1 m 以内では、標高だけを表示します。線は 24 m から出ます。
 - エンティティのウィンドウを開いているときは、その物が始点です。産業・町・建物・車庫はその中心、駅は駅の中ほど、車両は先頭の車両（動けば追います）。複数のウィンドウを開いているときは、アクティブなウィンドウ（最後に開いたかクリックしたもの）の物です。アクティブなウィンドウが無いときは、キーを押した地点から計測します。地図上の場所を持たないウィンドウ（路線など）では、キーを押した地点から計測します。キーを押したままウィンドウを閉じると、地図画面でその物からの計測と線が続きます。
-- エンティティのウィンドウを開いている間も表示します。産業・町・駅・車両・路線・メンテナンス用建物・貨物倉庫・人・動物・町の建物・その他の建物のウィンドウです。ウィンドウでは文字だけを表示し、線は引きません（ウィンドウが描く集客範囲や貨物の流れをそのまま残すため）。
+- エンティティのウィンドウを開いている間も、線とともに表示します。産業・町・駅・車両・路線・メンテナンス用建物・貨物倉庫・人・動物・町の建物・その他の建物のウィンドウです。ウィンドウが描く集客範囲や貨物の流れはそのまま残り、矢印はそれと一緒に描きます。
+- 線の形は Mod の設定「線の形」で選べます。**Arrow**（初期設定。24 m から矢印）、**Band**（地面の帯）、**Off**（線を描かず、ヒントの文字だけ）。ゲームを読み込んだときの設定が使われます。
 - ゲームの単位設定（メートル／フィート）に従います。
 - キー割り当てに従います。ゲームのキー設定で「地表スナップ」に割り当てたキーで表示されます。
 - ツールチップのラベルはゲームの全13言語に翻訳済みで、Modの説明文も言語ごとの段落があります。
 
 ### 表示される場面・されない場面
 
-- 表示される：地図画面。エンティティのウィンドウ（産業・町・駅・車両・路線・メンテナンス用建物・貨物倉庫・人・動物・町の建物・その他の建物）を開いていても表示します。線は地図画面だけで引き、ウィンドウでは文字だけを表示します。
+- 表示される：地図画面。エンティティのウィンドウ（産業・町・駅・車両・路線・メンテナンス用建物・貨物倉庫・人・動物・町の建物・その他の建物）を開いていても表示します。線はどちらでも描きます。
 - 表示されない：建設ツール・建設メニュー・レイヤーの使用中（建設モードでは、キーがゲームの地表スナップで、ほかの Mod が独自のヒントを表示します）。
 - ゲームの標準の地図のヒントを使うウィンドウでだけ表示します。使わないウィンドウでは表示しません。たとえば、地図上に独自のツールを描くウィンドウ（橋とトンネル・踏切・ダブルスリップスイッチ）と、地図上の物を持たないウィンドウ（財務・設定など）。
 - 建物や水面の上では、屋根や水面ではなく、その下の地面の高さを表示します。
